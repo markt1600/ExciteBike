@@ -42,7 +42,7 @@ function buildTheme(lv) {
   TH.fore = buildFore(theme, S, r);
   TH.dirtPat = buildDirt(theme, S, r);
   TH.clouds = buildClouds(theme, r);
-  PFX.tint = theme.tint; PFX.bloom = theme.bloom; PFX.haze = theme.heat ? 1 : 0;
+  PFX.tint = theme.tint; PFX.bloom = theme.bloom * 0.34; PFX.haze = theme.heat ? 1 : 0;
 }
 
 function buildSky(th, S, r) {
@@ -343,31 +343,34 @@ function render() {
   g.save();
   g.translate(cam.sx, cam.sy); g.translate(cam.fx, cam.fy); g.scale(cam.zoom, cam.zoom); g.translate(-cam.fx, -cam.fy);
 
-  drawSkyFx(th);
-  // clouds
-  for (const c of TH.clouds) {
-    const x = ((c.x - camX * 0.02 - T * c.v) % 2400 + 2400) % 2400 - 400;
-    if (x > W + 40) continue;
-    g.globalAlpha = c.a; g.drawImage(c.sp, x, c.y + cam.y * 0.08, 360 * c.sc, 130 * c.sc);
-  }
-  g.globalAlpha = 1;
-  // parallax ridges
-  for (const L of TH.layers) {
-    const off = ((camX * L.par) % SW + SW) % SW, y = HORIZON + 4 - L.h + cam.y * L.cy;
-    g.drawImage(L.c, -off, y, SW, L.h);
-    if (SW - off < W + 30) g.drawImage(L.c, SW - off - 0.5, y, SW, L.h);
-    g.fillStyle = L.fill; g.fillRect(-30, y + L.h - 0.5, W + 60, H);
+  const valley = drawValley(g, camX);
+  if (!valley) {
+    drawSkyFx(th);
+    // clouds
+    for (const c of TH.clouds) {
+      const x = ((c.x - camX * 0.02 - T * c.v) % 2400 + 2400) % 2400 - 400;
+      if (x > W + 40) continue;
+      g.globalAlpha = c.a; g.drawImage(c.sp, x, c.y + cam.y * 0.08, 360 * c.sc, 130 * c.sc);
+    }
+    g.globalAlpha = 1;
+    // parallax ridges
+    for (const L of TH.layers) {
+      const off = ((camX * L.par) % SW + SW) % SW, y = HORIZON + 4 - L.h + cam.y * L.cy;
+      g.drawImage(L.c, -off, y, SW, L.h);
+      if (SW - off < W + 30) g.drawImage(L.c, SW - off - 0.5, y, SW, L.h);
+      g.fillStyle = L.fill; g.fillRect(-30, y + L.h - 0.5, W + 60, H);
+    }
   }
   if (skyBoltT > 0) drawSkyBolt();
 
   g.translate(0, cam.y);
-  drawStands(th, camX);
-  drawTrack(th, camX);
+  if (!valley) drawStands(th, camX);
+  drawTrack(th, camX, valley);
   drawParticles(camX);
   g.translate(0, -cam.y);
 
   drawWeatherFront(th);
-  drawSpeedLines();
+  if (player.turboOn) drawSpeedLines();
   if (th.ambient) drawLightmap(th);
   g.restore();
 }
@@ -464,11 +467,17 @@ function gateStrip(sx, y0, y1) {
   }
 }
 
-function drawTrack(th, camX) {
+function drawTrack(th, camX, valley) {
   const g = ctx;
   const base = g.createLinearGradient(0, TRACK_TOP, 0, LANE_TOP_Y + 10);
   base.addColorStop(0, shade(th.dirtBot, 0.8)); base.addColorStop(1, th.dirtBot);
   g.fillStyle = base; g.fillRect(-30, TRACK_TOP + 6, W + 60, H);
+  const soil = soilPattern(g);
+  if (soil) {
+    soil.setTransform(new DOMMatrix([.4,0,0,.27,-camX % 409.6,0]));
+    g.fillStyle = soil; g.fillRect(-30, TRACK_TOP + 6, W + 60, H);
+  }
+  if (valley) drawBoundary(g, camX);
   const gates = world.endless ? [] : [[START_X - camX, 'START', true], [FINISH_X - camX, 'FINISH', false]];
   for (const gt of gates) if (gt[0] > -120 && gt[0] < W + 120) { gateStrip(gt[0], TRACK_TOP + 6, LANE_TOP_Y); drawGate(gt[0], gt[1], gt[2]); }
 
@@ -489,22 +498,33 @@ function drawTrack(th, camX) {
     if (l < NUM_LANES - 1) { g.fillStyle = 'rgba(10,5,0,' + ((NUM_LANES - 1 - l) * 0.05) + ')'; g.fill(); }
     // dirt texture, world-locked
     if (pat.pat.setTransform) pat.pat.setTransform(new DOMMatrix([1 / pat.S, 0, 0, 1 / pat.S, -(camX % pat.w), l * 37]));
-    g.fillStyle = pat.pat; g.fill();
+    if (soil) {
+      const scale = .39 + l * .046;
+      soil.setTransform(new DOMMatrix([scale,0,0,scale*.63,-camX % (1024*scale),l*73]));
+      g.fillStyle = soil; g.fill();
+      drawRuts(g, pts, l, x0, step, camX, wet);
+    } else { g.fillStyle = pat.pat; g.fill(); }
     if (wet) { g.fillStyle = 'rgba(150,185,215,0.07)'; g.fill(); }
 
-    // slope lighting: lit climbs, shadowed descents, darker faces that drop toward the camera.
-    // Batched into three paths so neighbouring columns never double-blend into seams.
-    const lit = new Path2D(), shd = new Path2D(), fc = new Path2D();
-    for (let i = 0; i < nPts - 1; i++) {
-      const xa = x0 + i * step, dh = pts[i] - pts[i + 1], top = Math.min(pts[i], pts[i + 1]);
-      const hHere = baseY - pts[i], hFront = l < NUM_LANES - 1 ? heightAtLane(camX + xa, l + 1) : hHere;
-      if (hHere - hFront > 3) fc.rect(xa, top, step, bottomY - top);
-      if (dh > 1.2) lit.rect(xa, top, step, bottomY - top);
-      else if (dh < -1.2) shd.rect(xa, top, step, bottomY - top);
+    // Smooth the slope normals over a wheelbase. Fade the shading out
+    // toward the foot of each mound instead of painting vertical bands.
+    const shadeRamp = g.createLinearGradient(x0, 0, x0 + step * (nPts - 1), 0);
+    let raised = false;
+    for (let i = 0; i < nPts; i++) {
+      if (pts[i] < baseY) raised = true;
+      const slope = (pts[Math.max(0,i-3)] - pts[Math.min(nPts-1,i+3)]) / (step*6);
+      const strength = Math.min(1, Math.abs(slope)*1.35);
+      shadeRamp.addColorStop(i/(nPts-1), slope < 0 ?
+        'rgba(28,13,7,' + strength*.42 + ')' : 'rgba(255,222,163,' + strength*.25 + ')');
     }
-    g.fillStyle = 'rgba(20,8,0,0.16)'; g.fill(fc);
-    g.fillStyle = 'rgba(255,236,186,0.15)'; g.fill(lit);
-    g.fillStyle = 'rgba(0,0,0,0.2)'; g.fill(shd);
+    if (raised) {
+      g.save(); g.clip();
+      g.beginPath();
+      for (let i=0; i<nPts; i++) g.lineTo(x0+i*step, pts[i]+34);
+      for (let i=nPts-1; i>=0; i--) g.lineTo(x0+i*step, pts[i]-2);
+      g.closePath(); g.fillStyle = shadeRamp; g.fill();
+      g.restore();
+    }
     // crest rim light + packed edge
     g.lineJoin = 'round';
     let inSeg = false;
@@ -514,7 +534,7 @@ function drawTrack(th, camX) {
       if (el && !inSeg) { g.moveTo(x, pts[i]); inSeg = true; } else if (el) g.lineTo(x, pts[i]); else inSeg = false;
     }
     g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = 5; g.stroke();
-    g.strokeStyle = th.dirtLine; g.lineWidth = 1.8; g.stroke();
+    g.strokeStyle = "rgba(255,225,177,.48)"; g.lineWidth = 1.1; g.stroke();
     // far-edge soft shadow where this lane meets the one behind
     const eg = g.createLinearGradient(0, baseY, 0, baseY + 9);
     eg.addColorStop(0, 'rgba(0,0,0,0.16)'); eg.addColorStop(1, 'rgba(0,0,0,0)');
@@ -738,8 +758,8 @@ function renderHUD() {
   ht(g, String(coins), 39, 74, 16, '#ffe48a', 'left');
   // bikes left
   for (let i = 0; i < Math.min(lives, 6); i++) {
-    const hx = 92 + i * 19, pop = i === lives - 1 ? hudFx.life * 0.4 : 0;
-    g.save(); g.translate(hx, 68); g.scale(1.25 + pop, 1.25 + pop); drawHelmet(g, 0, 0, 0, PAL_PLAYER); g.restore();
+    const hx = 92 + i * 25, pop = i === lives - 1 ? hudFx.life * 0.4 : 0;
+    g.save(); g.translate(hx, 68); g.scale(1.05 + pop, 1.05 + pop); drawHelmet(g, 0, 0, 0, PAL_PLAYER); g.restore();
   }
 
   // ---- stage progress

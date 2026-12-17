@@ -274,7 +274,7 @@ function makePlayer() {
     x: 250, y: laneY(2), lanePos: 2, laneVel: 0, laneShiftLean: 0,
     speed: 0, maxSpeed: 400, turboSpeed: 580,
     vy: 0, surfVy: 0, airborne: false, tilt: 0, tiltVel: 0, launchTilt: 0, airTime: 0,
-    wheelSpin: 0, heat: 0, overheat: false, turboOn: false,
+    throttle: 0, mudTime: 0, slip: 0, load: 0, springVel: 0, wheelSpin: 0, heat: 0, overheat: false, turboOn: false,
     crashed: false, bobPhase: 0, suspKick: 0, fwOff: 0, rwOff: 0,
     perfectStreak: 0, invuln: 0, shield: false, spinTimer: 0,
     trickOn: false, trickIdx: 0, trickHold: 0, trickRec: 0, trickN: 0, trickPrev: false, airBank: [],
@@ -410,7 +410,12 @@ function update(rdt) {
   switch (gameState) {
     case 'menu': updateAttract(dt); break;
     case 'countdown': updateCountdown(dt); break;
-    case 'play': updatePlay(dt, true); break;
+    case 'play': {
+      // Keep wheel contact and spring integration stable on slower devices.
+      const steps = Math.max(1, Math.ceil(dt * 100));
+      for (let i = 0; i < steps && gameState === 'play'; i++) updatePlay(dt / steps, true);
+      break;
+    }
     case 'crashing': updateCrash(dt); break;
     case 'levelEnd': case 'win': updatePlay(dt, false); updateCelebration(dt); break;
   }
@@ -537,13 +542,29 @@ function updatePlay(dt, control) {
   if (p.overheat && p.heat < 50) p.overheat = false;
   p.turboOn = wantTurbo && !p.overheat;
   const targetMax = p.turboOn ? p.turboSpeed : p.maxSpeed;
-  if (accel && !p.airborne) p.speed += (targetMax - p.speed) * Math.min(1, dt * (p.turboOn ? 2.0 : 1.6));
-  else if (brake && !p.airborne) p.speed -= 340 * dt;
-  else if (!p.airborne) p.speed -= (control ? 70 : 300) * dt;
+  const wx0 = world.cameraX + p.x;
+  p.mudTime = Math.max(0, p.mudTime - dt);
+  const grip = [1, .78, .84, .94, .70][level - 1] *
+    (p.mudTime > 0 ? .54 : p.spinTimer > 0 ? .38 : 1);
+  p.throttle = damp(p.throttle, accel && !brake ? 1 : 0, accel ? 9 : 16, dt);
+  if (!p.airborne) {
+    const slope = slopeAngleAt(wx0, p.lanePos);
+    const drag = (control ? 37 : 280) + .00024 * p.speed ** 2 + (p.mudTime > 0 ? 285 : 0);
+    const drive = p.throttle * Math.max(0, (targetMax - p.speed) * 1.65 + 37 + .00024 * targetMax ** 2);
+    // Cornering uses part of the tyre's available longitudinal grip.
+    const traction = 560 * grip * (1 - .18 * Math.min(1, Math.abs(p.laneVel) / 3));
+    const demand = brake ? -510 : drive;
+    const force = clamp(demand, -traction, traction);
+    p.slip = damp(p.slip, (demand - force) / 620, 14, dt);
+    p.load = damp(p.load, force / 560, 10, dt);
+    p.speed += (force - drag + 290 * Math.sin(slope)) * dt;
+  } else {
+    p.load = damp(p.load, 0, 7, dt);
+    p.speed *= Math.exp(-.025 * dt);
+  }
   if (p.startWindow > 0) { p.startWindow -= dt; if (accel && !p.prevAccel) holeshot(); }
   p.prevAccel = accel;
-  const wx0 = world.cameraX + p.x;
-  if (!p.airborne) p.speed += slopeAngleAt(wx0, p.lanePos) * 130 * dt;
+
   p.speed = clamp(p.speed, 0, p.turboSpeed);
   if (p.turboOn) p.heat += dt * 28; else p.heat -= dt * 22;
   p.heat = clamp(p.heat, 0, 100);
@@ -556,11 +577,12 @@ function updatePlay(dt, control) {
     if (control && input.up) laneInput -= 1;
     if (control && input.down) laneInput += 1;
     if (p.spinTimer > 0) laneInput = -laneInput + Math.sin(p.spinTimer * 22) * 0.6;
-    p.laneVel = laneInput * 2.8;
+    p.laneVel = damp(p.laneVel, laneInput * 3.1 * Math.sqrt(grip), 13 * grip, dt);
+    if ((p.lanePos <= 0 && p.laneVel < 0) || (p.lanePos >= NUM_LANES - 1 && p.laneVel > 0)) p.laneVel = 0;
     p.lanePos = clamp(p.lanePos + p.laneVel * dt, 0, NUM_LANES - 1);
   } else p.laneVel = 0;
   if (p.spinTimer > 0) p.spinTimer = Math.max(0, p.spinTimer - dt);
-  p.laneShiftLean += (-p.laneVel * 0.10 - p.laneShiftLean) * Math.min(1, dt * 9);
+  p.laneShiftLean += (-p.laneVel * 0.024 - p.laneShiftLean) * Math.min(1, dt * 9);
 
   // === World scroll ===
   world.cameraX += p.speed * dt;
@@ -574,22 +596,25 @@ function updatePlay(dt, control) {
   if (!p.airborne) {
     const gF = groundYAt(wx + 20, p.lanePos), gR = groundYAt(wx - 20, p.lanePos);
     const targetY = (gF + gR) / 2;
-    const surfVy = (targetY - p.y) / dt;
+    // Lateral movement changes screen Y, never vertical momentum.
+    const surfVy = (groundYAt(wx + 23, p.lanePos) + groundYAt(wx - 17, p.lanePos)
+      - groundYAt(wx + 17, p.lanePos) - groundYAt(wx - 23, p.lanePos)) * p.speed / 12;
     // Detach when the ground drops away faster than gravity can follow (curvature * v^2 > g)
-    if (surfVy > p.surfVy + GRAV * dt + 36 && surfVy > 40 && p.speed > 60) {
+    if (surfVy > p.surfVy + GRAV * dt * 1.4 && p.surfVy < -35 && p.speed > 115 && p.landT > .09) {
       p.airborne = true;
       p.vy = clamp(p.surfVy, -1100, 200);
       p.airTime = 0; p.launchTilt = p.tilt; p.tiltVel = clamp(p.tiltVel, -1, 1);
       p.airBank = []; p.trickN = 0;
       if (p.vy < -260) { SFX.jump(); emitDust(wx - 12, p.y, 6); emitChunks(wx - 16, p.y, 6, -40); }
     } else {
+      p.springVel += clamp(p.surfVy - surfVy, -160, 160) * .24;
       p.y = targetY; p.surfVy = surfVy;
-      p.tilt += (Math.atan2(gF - gR, 40) - p.tilt) * Math.min(1, dt * 14);
+      const grade = Math.atan2(gF - gR, 40);
+      p.tilt = damp(p.tilt, grade - p.load * .052, 24, dt);
       p.tiltVel = 0;
-      p.fwOff += (clamp((gF - p.y) * 0.55, -7, 6) - p.fwOff) * Math.min(1, dt * 16);
-      p.rwOff += (clamp((gR - p.y) * 0.55, -7, 6) - p.rwOff) * Math.min(1, dt * 16);
-      p.bobPhase += dt * (3 + p.speed * 0.08);
-      p.y += Math.sin(p.bobPhase) * (0.4 + (p.speed / p.turboSpeed) * 1.1);
+      const residual = Math.sin(grade - p.tilt - p.laneShiftLean);
+      p.fwOff = clamp(22 * residual, -6, 6);
+      p.rwOff = clamp(-21 * residual, -6, 6);
     }
   }
   if (p.airborne) {
@@ -599,7 +624,7 @@ function updatePlay(dt, control) {
     if (control && input.up) rot -= 1;
     if (control && input.down) rot += 1;
     if (rot !== 0) p.tiltVel += rot * 9.5 * dt;
-    else { p.tiltVel *= Math.max(0, 1 - dt * 2.2); p.tilt += 0.25 * dt; }
+    else { p.tiltVel = damp(p.tiltVel, brake ? 1.28 : .48 - p.throttle * .38, 2.2, dt); }
     p.tiltVel = clamp(p.tiltVel, -7.5, 7.5);
     p.tilt += p.tiltVel * dt;
     p.fwOff += (2.5 - p.fwOff) * Math.min(1, dt * 8);
@@ -617,8 +642,8 @@ function updatePlay(dt, control) {
     p.trickRec = Math.max(0, p.trickRec - dt);
 
     // --- Landing ---
-    const g = groundYAt(wx, p.lanePos);
-    if (p.y >= g && p.vy > -60) {
+    const g = (groundYAt(wx-20, p.lanePos) + groundYAt(wx+20, p.lanePos)) / 2;
+    if (p.y >= g && p.vy >= p.speed * Math.tan(slopeAngleAt(wx, p.lanePos))) {
       let stomped = null;
       for (const ob of obstacles) {
         if (ob.type !== 'rival' || ob.fallen || ob.airborne) continue;
@@ -639,7 +664,9 @@ function updatePlay(dt, control) {
   }
   p.trickPrev = control && input.trick;
   p.landT += dt;
-  p.suspKick *= Math.exp(-dt * 9);
+  // Damped chassis travel, independent of the contact patch.
+  p.springVel += (-420 * p.suspKick - 27 * p.springVel) * dt;
+  p.suspKick = clamp(p.suspKick + dt * p.springVel, -3, 12);
 
   // === Pose ===
   if (!control) p.poseName = p.speed > 20 ? 'cheer' : 'sit';
@@ -680,7 +707,7 @@ function updatePlay(dt, control) {
     const c = Math.cos(p.tilt), sn = Math.sin(p.tilt), lx = -36 * s, ly = -27 * s;
     P({ k: 'spark', x: wx + lx * c - ly * sn, y: p.y + lx * sn + ly * c, vx: p.speed * 0.6 - rand(80, 200), vy: rand(-50, 50), g: 100, drag: 2, life: rand(0.15, 0.35), size: 1.6, color: '255,170,60' });
   }
-  p.wheelSpin += p.speed * dt * 0.06;
+  p.wheelSpin += p.speed * dt * (1 + p.slip * .65) / (12 * BIKE_SCALE * s);
 
   genTerrainAhead(); cull();
   if (control) {
@@ -758,7 +785,7 @@ function handleHit(ob, wx) {
   switch (ob.type) {
     case 'mud':
       if (ground) {
-        p.speed = Math.max(70, p.speed * 0.5); ob.passed = true; addShake(0.25); SFX.mud();
+        p.mudTime = .65; ob.passed = true; addShake(0.25); SFX.mud();
         for (let i = 0; i < 18; i++) P({ k: 'rect', x: wx, y: p.y - 4, vx: rand(-80, 220), vy: rand(-280, -80), g: 800, life: 0.7, size: rand(2, 4.5), color: '#4a2e14' });
       }
       break;
@@ -800,10 +827,12 @@ function landOnGround(wx, g) {
   const diff = normAngle(p.tilt - slopeAng);
   const totalRot = p.tilt - p.launchTilt;
   const wasBigAir = p.airTime > 0.35;
-  const impact = clamp(p.vy / 900, 0, 1);
+  const closingSpeed = p.vy * Math.cos(slopeAng) - p.speed * Math.sin(slopeAng);
+  const impact = clamp(closingSpeed / 850, 0, 1);
+  p.springVel = 60 + impact * 340;
   if (p.trickOn && p.trickHold < 0.22) { p.trickOn = false; }   // tapped too late to matter
 
-  p.y = g; p.airborne = false; p.surfVy = 0; p.tiltVel = 0; p.landT = 0;
+  p.y = g; p.airborne = false; p.surfVy = p.speed * Math.tan(slopeAng); p.tiltVel = 0; p.landT = 0;
 
   let hard = false;
   if (p.trickOn || p.trickRec > 0.07) {
@@ -830,7 +859,7 @@ function landOnGround(wx, g) {
   }
   p.airBank = [];
 
-  if (!hard && Math.abs(diff) < 0.18 && p.airTime > 0.4) {
+  if (!hard && Math.abs(diff) < 0.18 && impact < .85 && p.airTime > 0.4) {
     // PERFECT: slope-matched touchdown keeps all speed + boost
     p.perfectStreak++; stats.perfects++;
     if (bankPts) award(bankPts, names.slice(0, 3).join(' + '), '#ff8af0', 28);
@@ -839,7 +868,7 @@ function landOnGround(wx, g) {
     SFX.perfect(); SFX.land(false, impact); SFX.cheer(0.35 + events * 0.3);
     if (events) SFX.trick(events + 1);
     p.speed = Math.min(p.turboSpeed, p.speed * 1.06 + 24);
-    p.suspKick = 4 + impact * 6;
+    p.suspKick = 1 + impact * 2;
     emitDust(wx, g, 8, 1.2); emitRing(wx, g - 4, '140,255,160', 8);
     emitSparks(wx, g - 6, 10, '160,255,170', 260);
     shockwave(wx, g, 0.5 + events * 0.25); cam.kick = Math.max(cam.kick, 0.04);
@@ -856,7 +885,7 @@ function landOnGround(wx, g) {
     if (wasBigAir) p.perfectStreak = 0;
     if (bankPts) { award(bankPts, names.slice(0, 3).join(' + '), '#ff8af0', 28); addCombo(events); SFX.trick(events + 1); SFX.cheer(0.3 + events * 0.3); shockwave(wx, g, 0.4); }
     if (p.airTime > 0.18) {
-      p.speed *= 0.92; p.suspKick = clamp(p.vy * 0.014, 2, 10);
+      p.speed *= 1 - .14 * impact - .08 * Math.abs(diff); p.suspKick = 2 * impact;
       SFX.land(false, impact); addShake(0.12 + impact * 0.2);
       emitDust(wx, g, 5 + Math.floor(impact * 8), 1 + impact * 0.5);
       if (impact > 0.4) emitChunks(wx, g, 6, 0);
@@ -1013,7 +1042,7 @@ function updateCamera(dt) {
   const p = player;
   const show = gameState !== 'menu';
   cam.y = damp(cam.y, show ? clamp(150 - p.y, 0, 330) : 0, 6, dt);
-  let zt = 1 + cam.kick;
+  let zt = 1 + cam.kick + (show ? .16 - .11 * p.speed / p.turboSpeed : 0);
   if (gameState === 'crashing' && stateT < 0.9) zt = 1.16;
   if (gameState === 'countdown') zt = lerp(1.3, 1.0, smooth01(stateT / 2.9));
   if (show && p.turboOn) zt += 0.03;
@@ -1024,7 +1053,7 @@ function updateCamera(dt) {
   cam.sy = tr * 13 * (Math.sin(t * 73.7) + Math.cos(t * 49.1)) * 0.5;
   // post FX drivers
   const sf = show && gameState !== 'over' ? p.speed / p.turboSpeed : 0;
-  PFX.speed = damp(PFX.speed, clamp((sf - 0.62) * 2.2, 0, 1) * (p.turboOn ? 1 : 0.55), 5, dt);
+  PFX.speed = damp(PFX.speed, clamp((sf - 0.62) * 2.2, 0, 1) * (p.turboOn ? .42 : .14), 5, dt);
   PFX.aberr = damp(PFX.aberr, 0, 4, dt);
   PFX.desat = damp(PFX.desat, gameState === 'crashing' ? 0.55 : gameState === 'over' ? 0.7 : 0, 5, dt);
   PFX.flash = flashA;

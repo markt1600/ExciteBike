@@ -23,7 +23,8 @@ const PFX = {
 (function initPost() {
   let gl = null;
   try {
-    gl = display.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, powerPreference: 'high-performance' });
+    // Local image files can taint the WebGL texture upload.
+    if (location.protocol !== 'file:' || window.embeddedArt) gl = display.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: false, powerPreference: 'high-performance' });
   } catch (e) {}
   if (!gl) { POST.ctx2d = display.getContext('2d', { alpha: false }); return; }
   POST.gl = gl;

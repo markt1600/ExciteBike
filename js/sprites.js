@@ -4,7 +4,7 @@ let T = 0;                 // render time (seconds)
 let lights = [];           // dynamic lights collected while drawing: {x, y, r, c, a}
 const BIKE_SCALE = 1.14;
 
-const PAL_PLAYER = { body: '#e8322e', body2: '#ffffff', frame: '#16171c', helmet: '#ffd83b', jersey: '#1e6fd6', pants: '#f1f1f4', accent: '#e8322e', num: '7' };
+const PAL_PLAYER = { body: '#fc5417', body2: '#ffffff', frame: '#16171c', helmet: '#ffffff', jersey: '#ee5014', pants: '#252831', accent: '#fff3df', num: '27' };
 const PAL_RIVALS = [
   { body: '#2aa84f', body2: '#0c0c0c', frame: '#16171c', helmet: '#ffffff', jersey: '#1d7a3a', pants: '#20242c', accent: '#b6ff3c', num: '21' },
   { body: '#ffb300', body2: '#16171c', frame: '#16171c', helmet: '#16171c', jersey: '#ffb300', pants: '#2a2a30', accent: '#ffffff', num: '4' },
@@ -26,6 +26,10 @@ function limb(g, ax, ay, tx, ty, l1, l2, dir, w, col) {
   const j = ik(ax, ay, tx, ty, l1, l2, dir);
   g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.lineJoin = 'round';
   g.beginPath(); g.moveTo(ax, ay); g.lineTo(j[0], j[1]); g.lineTo(j[2], j[3]); g.stroke();
+  g.strokeStyle = 'rgba(0,0,0,.28)'; g.lineWidth = w*.32;
+  g.beginPath(); g.moveTo(ax-1,ay); g.lineTo(j[0]-1,j[1]); g.lineTo(j[2]-1,j[3]); g.stroke();
+  g.strokeStyle = 'rgba(255,245,224,.45)'; g.lineWidth = .65;
+  g.beginPath(); g.moveTo(ax+1,ay-1); g.lineTo(j[0]+1,j[1]-1); g.stroke();
   return j;
 }
 const shade = (hex, k) => { const c = hexRGB(hex); return 'rgb(' + Math.round(c[0] * k) + ',' + Math.round(c[1] * k) + ',' + Math.round(c[2] * k) + ')'; };
@@ -62,6 +66,11 @@ function drawWheel(g, x, y, r, ang, blur) {
 }
 
 function drawHelmet(g, x, y, rot, pal) {
+  if (pal === PAL_PLAYER && art.helmet) {
+    g.save(); g.translate(x,y); g.rotate(rot);
+    g.drawImage(art.helmet,-7.7,-7.4,19.6,15.1);
+    g.restore(); return;
+  }
   g.save(); g.translate(x, y); g.rotate(rot);
   const hg = g.createRadialGradient(-1.5, -2.5, 0.5, 0, 0, 7);
   hg.addColorStop(0, '#ffffff'); hg.addColorStop(0.25, pal.helmet); hg.addColorStop(1, shade(pal.helmet, 0.55));
@@ -448,7 +457,7 @@ function drawCoin(c, sx) {
 
 // ---------- start / finish gantry ----------
 function drawGate(sx, label, isStart) {
-  const g = ctx, topY = 150, baseY = 248;
+  const g = ctx, topY = 150, baseY = TRACK_TOP + 10;
   // truss towers
   for (const tx of [sx - 64, sx + 64]) {
     g.strokeStyle = '#c9ccd6'; g.lineWidth = 2;

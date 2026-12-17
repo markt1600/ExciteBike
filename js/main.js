@@ -80,15 +80,20 @@ window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; }
 document.addEventListener('visibilitychange', () => { if (document.hidden && (gameState === 'play' || gameState === 'countdown')) setPaused(true); });
 
 // ---------- gamepad ----------
-const padPrev = { jump: false, start: false, any: false };
+const padPrev = { ready: false, jump: false, start: false, any: false };
 function pollGamepad() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   let gp = null;
   for (const p of pads) if (p && p.connected) { gp = p; break; }
-  if (!gp) { if (padPrev.any) { for (const k in padIn) padIn[k] = false; padPrev.any = false; } return; }
+  if (!gp) { padPrev.ready = false; if (padPrev.any) { for (const k in padIn) padIn[k] = false; padPrev.any = false; } return; }
   padPrev.any = true;
   const b = i => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.4));
   const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+  // Ignore a controller reporting a held axis at connection until centred.
+  if (!padPrev.ready) {
+    if (Math.abs(ax) > .4 || Math.abs(ay) > .4 || b(6) || b(7) || b(12) || b(13) || b(14) || b(15)) return;
+    padPrev.ready = true;
+  }
   padIn.accel = b(7) || b(15) || ax > 0.4;
   padIn.brake = b(6) || b(14) || ax < -0.4;
   padIn.up = b(12) || ay < -0.45;

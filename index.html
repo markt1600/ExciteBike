@@ -103,6 +103,22 @@
     #tc-joystick { width:124px; height:124px; } #tc-stick { width:52px; height:52px; }
     #tc-jump { width:78px; height:78px; } #tc-turbo, #tc-trick { width:58px; height:58px; } #tc-trick { bottom:110px; } #tc-turbo { right:108px; }
   }
+  #startOverlay {
+    align-items:flex-start; text-align:left; padding-left:calc(var(--u)*56);
+    background:linear-gradient(90deg,rgba(7,10,12,.93),rgba(9,12,14,.68) 37%,transparent 70%),url("assets/cover.webp") center/cover;
+  }
+  #startOverlay .logo { font:italic 900 calc(var(--u)*75)/.94 Impact,"Arial Black",sans-serif;
+    letter-spacing:calc(var(--u)*-2); color:white; background:none; filter:none; transform:skewX(-5deg); }
+  .logo em { color:#ff6528; }
+  #startOverlay .logo small { font:800 calc(var(--u)*15) "Segoe UI",sans-serif; letter-spacing:calc(var(--u)*9); }
+  #startOverlay .grid { grid-template-columns:repeat(2,auto); border:none; background:none; padding:0;
+    backdrop-filter:none; gap:calc(var(--u)*10) calc(var(--u)*25); }
+  #startOverlay .key { text-align:center; background:#ffffff16; border:1px solid #ffffff65; }
+  #startOverlay .hint { max-width:calc(var(--u)*386); margin:calc(var(--u)*18) 0 0; }
+  #startOverlay .tag { margin:calc(var(--u)*22) 0; }
+  #startOverlay .btn { background:#ff6022; color:white; border-radius:2px; box-shadow:none; animation:none;
+    font-size:calc(var(--u)*19); padding:calc(var(--u)*14) calc(var(--u)*36); }
+  #startOverlay .btn:hover { background:#ff783f; }
 </style>
 </head>
 <body>
@@ -118,8 +134,8 @@
     </div>
 
     <div id="startOverlay" class="overlay">
-      <h1 class="logo">TURBO TRAIL<small>MOTOCROSS</small></h1>
-      <p class="tag">Ride the dirt, fly the crests, throw tricks and land clean. Five stages from sunrise to the heart of the storm.</p>
+      <h1 class="logo">TURBO <em>TRAIL</em><small>MOTOCROSS</small></h1>
+      <p class="tag">Five stages from Sunrise Canyon to Storm Rider.</p>
       <div class="grid" id="ctlGrid">
         <div><span class="key">→</span> Gas</div>
         <div><span class="key">←</span> Brake</div>
@@ -129,7 +145,7 @@
         <div><span class="key">X</span> Hold for air tricks</div>
       </div>
       <p class="hint" id="startHint">Match the slope on touchdown for a <b>PERFECT</b> boost. Chain tricks, close calls and clean landings to build your <b>combo multiplier</b>. Release tricks before you land!</p>
-      <button id="startBtn" class="btn">START</button>
+      <button id="startBtn" class="btn">START RACE</button>
       <div class="best" id="menuBest"></div>
     </div>
 
@@ -167,6 +183,7 @@
 <script src="js/core.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/game.js"></script>
+<script src="js/scenery.js"></script>
 <script src="js/sprites.js"></script>
 <script src="js/render.js"></script>
 <script src="js/post.js"></script>
