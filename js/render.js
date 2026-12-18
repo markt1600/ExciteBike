@@ -338,6 +338,7 @@ function render() {
   const g = ctx, th = TH.theme, camX = world.cameraX;
   g.setTransform(Q.rs, 0, 0, Q.rs, 0, 0);
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  if (helmetView && gameState !== "menu") return renderHelmet(g,th);
   g.drawImage(TH.sky, -20, -20 + cam.y * 0.04, W + 40, H + 40);
 
   g.save();
@@ -735,9 +736,11 @@ function renderHUD() {
     ht(g, 'COMBO', cx, cy + 46, 10, 'rgba(255,255,255,0.85)', 'center', { plain: true, weight: 800, stroke: 3 });
   }
 
+  if (helmetView && p.airborne && gameState === "play") drawAttitude(g,p);
+
   // ---- air read-out follows the rider
   if (gameState === 'play' && p.airborne && p.airTime > 0.25) {
-    const s = toScreen(p.x, p.y - 84);
+    const s = helmetView ? [W/2, 156] : toScreen(p.x, p.y - 84);
     const sy = Math.max(92, s[1]);
     ht(g, p.airTime.toFixed(1) + 's', s[0], sy, 16, '#ffffff', 'center');
     const rot = p.tilt - p.launchTilt;
@@ -747,7 +750,7 @@ function renderHUD() {
     if (label) ht(g, label, s[0], sy - 20, 15, p.trickOn ? '#5ac8ff' : '#ff8af0', 'center');
   }
   for (const f of floaters) {
-    const s = toScreen(f.x - world.cameraX, f.y);
+    const s = helmetView ? [W/2, 205-f.t*60] : toScreen(f.x - world.cameraX, f.y);
     g.globalAlpha = clamp(1 - f.t / 0.9, 0, 1) * Math.min(1, f.t * 10);
     ht(g, f.text, s[0], s[1], 15, f.color, 'center');
   }

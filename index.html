@@ -119,6 +119,10 @@
   #startOverlay .btn { background:#ff6022; color:white; border-radius:2px; box-shadow:none; animation:none;
     font-size:calc(var(--u)*19); padding:calc(var(--u)*14) calc(var(--u)*36); }
   #startOverlay .btn:hover { background:#ff783f; }
+  .cameraRow {display:flex;align-items:center;gap:calc(var(--u)*14);margin-top:calc(var(--u)*18);font-size:calc(var(--u)*13)}
+  #viewChoice {background:#151617cc; color:white;cursor:pointer;font:700 calc(var(--u)*14) "Segoe UI",sans-serif;padding:calc(var(--u)*7) calc(var(--u)*16);border:1px solid #ffffff80;border-radius:4px}
+  #corner #btnCamera[aria-pressed=true],#viewChoice[aria-pressed=true] {background:#a0360d;opacity:1;border-color:#ff874e}
+  .touch .cameraRow span {display:none}
 </style>
 </head>
 <body>
@@ -128,6 +132,7 @@
     <canvas id="hud" width="960" height="540"></canvas>
 
     <div id="corner">
+      <button id="btnCamera" title="Helmet view (V)" aria-label="Helmet view" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 6h12v12H3zM15 10l6-4v12l-6-4z"/></svg></button>
       <button id="btnMute" title="Mute (M)" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path id="muteWave" d="M17 8.5a5 5 0 010 7"/></svg></button>
       <button id="btnPause" title="Pause (P)" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
       <button id="btnFull" title="Fullscreen (F)" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
@@ -144,7 +149,8 @@
         <div><span class="key">Space</span> Hop</div>
         <div><span class="key">X</span> Hold for air tricks</div>
       </div>
-      <p class="hint" id="startHint">Match the slope on touchdown for a <b>PERFECT</b> boost. Chain tricks, close calls and clean landings to build your <b>combo multiplier</b>. Release tricks before you land!</p>
+      <div class="cameraRow"><button id="viewChoice" aria-pressed="false">Side view</button><span>V to switch camera</span></div>
+      <p class="hint" id="startHint">Match the slope on touchdown for a <b>PERFECT</b> boost. Release tricks before landing. In helmet view, <b>J / L</b> also steer left and right.</p>
       <button id="startBtn" class="btn">START RACE</button>
       <div class="best" id="menuBest"></div>
     </div>
@@ -187,6 +193,7 @@
 <script src="js/sprites.js"></script>
 <script src="js/render.js"></script>
 <script src="js/post.js"></script>
+<script src="js/helmet.js"></script>
 <script src="js/main.js"></script>
 </body>
 </html>

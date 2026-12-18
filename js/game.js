@@ -420,6 +420,7 @@ function update(rdt) {
     case 'levelEnd': case 'win': updatePlay(dt, false); updateCelebration(dt); break;
   }
   updateCamera(rdt);
+  updateHead(rdt);
   audioFrame(rdt);
 }
 
@@ -574,8 +575,8 @@ function updatePlay(dt, control) {
   // === Lane shifting (ground only) ===
   if (!p.airborne) {
     let laneInput = 0;
-    if (control && input.up) laneInput -= 1;
-    if (control && input.down) laneInput += 1;
+    if (control && (input.up || (helmetView && keys.KeyJ))) laneInput -= 1;
+    if (control && (input.down || (helmetView && keys.KeyL))) laneInput += 1;
     if (p.spinTimer > 0) laneInput = -laneInput + Math.sin(p.spinTimer * 22) * 0.6;
     p.laneVel = damp(p.laneVel, laneInput * 3.1 * Math.sqrt(grip), 13 * grip, dt);
     if ((p.lanePos <= 0 && p.laneVel < 0) || (p.lanePos >= NUM_LANES - 1 && p.laneVel > 0)) p.laneVel = 0;

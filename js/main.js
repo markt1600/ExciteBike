@@ -49,6 +49,10 @@ function toggleFullscreen() {
 }
 if (A.muted) $('muteWave').setAttribute('d', 'M16 9l6 6M22 9l-6 6');
 
+setCamera(helmetView);
+for (const button of [$('btnCamera'),$('viewChoice')]) {
+  button.addEventListener('click', () => { setCamera(!helmetView); button.blur(); });
+}
 $('startBtn').addEventListener('click', startGame);
 $('restartBtn').addEventListener('click', startGame);
 $('resumeBtn').addEventListener('click', () => setPaused(false));
@@ -68,6 +72,7 @@ window.addEventListener('keydown', e => {
   if (GAME_KEYS.includes(k)) e.preventDefault();
   if (e.repeat || keys[k]) return;
   keys[k] = true;
+  if (k === 'KeyV') { setCamera(!helmetView); return; }
   if (k === 'KeyM') { initAudio(); toggleMute(); return; }
   if (k === 'KeyF') { toggleFullscreen(); return; }
   if (k === 'KeyP' || k === 'Escape') { setPaused(!paused); return; }
@@ -100,6 +105,8 @@ function pollGamepad() {
   padIn.down = b(13) || ay > 0.45;
   padIn.turbo = b(1) || b(5);
   padIn.trick = b(2) || b(3) || b(4);
+  if (b(3) && !padPrev.camera) setCamera(!helmetView);
+  padPrev.camera=b(3);
   const jump = b(0), start = b(9);
   if (jump && !padPrev.jump) { if (paused) setPaused(false); else { tryJump(); confirmPress(); } }
   if (start && !padPrev.start) setPaused(!paused);
@@ -167,6 +174,7 @@ function setupTouchControls() {
   $('ctlGrid').innerHTML =
     '<div><b>Stick ▶</b> Gas</div><div><b>Stick ◀</b> Brake</div><div><b>TURBO</b> Hold</div>' +
     '<div><b>Stick ▲▼</b> Lane / Flip in air</div><div><b>JUMP</b> Hop</div><div><b>TRICK</b> Hold in air</div>';
+  $('startHint').textContent = 'Tap the camera to change views. In helmet view, push the stick up to steer left or down to steer right. In the air, match the pointer to the slope.';
   $('startBtn').textContent = 'TAP TO START';
 }
 if (IS_TOUCH) setupTouchControls();
@@ -181,7 +189,7 @@ function loop(t) {
     if (!paused) update(clamp(ms / 1000, 0.001, 0.05));
     const t0 = performance.now();
     render();
-    postFrame(T, cam.fx, cam.fy);
+    postFrame(T, helmetView ? W/2 : cam.fx, helmetView ? head.horizon : cam.fy);
     renderHUD();
     if (!paused && !document.hidden) qualityTick(Math.max(ms, performance.now() - t0));
   } catch (e) {
