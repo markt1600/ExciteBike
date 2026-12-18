@@ -472,84 +472,14 @@ function drawTrack(th, camX, valley) {
   const base = g.createLinearGradient(0, TRACK_TOP, 0, LANE_TOP_Y + 10);
   base.addColorStop(0, shade(th.dirtBot, 0.8)); base.addColorStop(1, th.dirtBot);
   g.fillStyle = base; g.fillRect(-30, TRACK_TOP + 6, W + 60, H);
-  const soil = soilPattern(g);
-  if (soil) {
-    soil.setTransform(new DOMMatrix([.4,0,0,.27,-camX % 409.6,0]));
-    g.fillStyle = soil; g.fillRect(-30, TRACK_TOP + 6, W + 60, H);
-  }
   if (valley) drawBoundary(g, camX);
+  drawCourse(g,camX);
   const gates = world.endless ? [] : [[START_X - camX, 'START', true], [FINISH_X - camX, 'FINISH', false]];
   for (const gt of gates) if (gt[0] > -120 && gt[0] < W + 120) { gateStrip(gt[0], TRACK_TOP + 6, LANE_TOP_Y); drawGate(gt[0], gt[1], gt[2]); }
 
-  const step = 8, nPts = Math.ceil((W + 48) / step) + 1, x0 = -24;
   const pLane = clamp(Math.round(player.lanePos), 0, NUM_LANES - 1);
-  const pts = new Float32Array(nPts);
-  const pat = TH.dirtPat, wet = th.weather === 'storm';
-
   for (let l = 0; l < NUM_LANES; l++) {
-    const baseY = laneY(l), bottomY = l < NUM_LANES - 1 ? laneY(l + 1) + 2 : H + 40;
-    for (let i = 0; i < nPts; i++) pts[i] = baseY - heightAtLane(camX + x0 + i * step, l);
-    g.beginPath(); g.moveTo(x0, bottomY);
-    for (let i = 0; i < nPts; i++) g.lineTo(x0 + i * step, pts[i]);
-    g.lineTo(x0 + (nPts - 1) * step, bottomY); g.closePath();
-    const gr = g.createLinearGradient(0, baseY - 110, 0, bottomY);
-    gr.addColorStop(0, th.dirtTop); gr.addColorStop(0.62, mixHex(th.dirtTop, th.dirtBot, 0.45)); gr.addColorStop(1, th.dirtBot);
-    g.fillStyle = gr; g.fill();
-    if (l < NUM_LANES - 1) { g.fillStyle = 'rgba(10,5,0,' + ((NUM_LANES - 1 - l) * 0.05) + ')'; g.fill(); }
-    // dirt texture, world-locked
-    if (pat.pat.setTransform) pat.pat.setTransform(new DOMMatrix([1 / pat.S, 0, 0, 1 / pat.S, -(camX % pat.w), l * 37]));
-    if (soil) {
-      const scale = .39 + l * .046;
-      soil.setTransform(new DOMMatrix([scale,0,0,scale*.63,-camX % (1024*scale),l*73]));
-      g.fillStyle = soil; g.fill();
-      drawRuts(g, pts, l, x0, step, camX, wet);
-    } else { g.fillStyle = pat.pat; g.fill(); }
-    if (wet) { g.fillStyle = 'rgba(150,185,215,0.07)'; g.fill(); }
-
-    // Smooth the slope normals over a wheelbase. Fade the shading out
-    // toward the foot of each mound instead of painting vertical bands.
-    const shadeRamp = g.createLinearGradient(x0, 0, x0 + step * (nPts - 1), 0);
-    let raised = false;
-    for (let i = 0; i < nPts; i++) {
-      if (pts[i] < baseY) raised = true;
-      const slope = (pts[Math.max(0,i-3)] - pts[Math.min(nPts-1,i+3)]) / (step*6);
-      const strength = Math.min(1, Math.abs(slope)*1.35);
-      shadeRamp.addColorStop(i/(nPts-1), slope < 0 ?
-        'rgba(28,13,7,' + strength*.42 + ')' : 'rgba(255,222,163,' + strength*.25 + ')');
-    }
-    if (raised) {
-      g.save(); g.clip();
-      g.beginPath();
-      for (let i=0; i<nPts; i++) g.lineTo(x0+i*step, pts[i]+34);
-      for (let i=nPts-1; i>=0; i--) g.lineTo(x0+i*step, pts[i]-2);
-      g.closePath(); g.fillStyle = shadeRamp; g.fill();
-      g.restore();
-    }
-    // crest rim light + packed edge
-    g.lineJoin = 'round';
-    let inSeg = false;
-    g.beginPath();
-    for (let i = 0; i < nPts; i++) {
-      const el = (baseY - pts[i]) > 1.2, x = x0 + i * step;
-      if (el && !inSeg) { g.moveTo(x, pts[i]); inSeg = true; } else if (el) g.lineTo(x, pts[i]); else inSeg = false;
-    }
-    g.strokeStyle = 'rgba(0,0,0,0.22)'; g.lineWidth = 5; g.stroke();
-    g.strokeStyle = "rgba(255,225,177,.48)"; g.lineWidth = 1.1; g.stroke();
-    // far-edge soft shadow where this lane meets the one behind
-    const eg = g.createLinearGradient(0, baseY, 0, baseY + 9);
-    eg.addColorStop(0, 'rgba(0,0,0,0.16)'); eg.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = eg; g.fillRect(x0, baseY, W + 48, 9);
-
-    // lane chalk
-    if (l > 0) {
-      const divY = (laneY(l - 1) + laneY(l)) / 2, period = 46;
-      g.fillStyle = 'rgba(255,255,255,0.26)';
-      for (let x = -period; x < W + period; x += period) {
-        const sx = x - (camX % period), mx = camX + sx + 9;
-        if (heightAtLane(mx, l - 1) > 3 || heightAtLane(mx, l) > 3) continue;
-        g.fillRect(sx, divY - 1.2, 18, 2.4);
-      }
-    }
+    const baseY = laneY(l);
     // crest markers
     for (const f of features) {
       if (f.l1 !== l || (f.type !== 'kicker' && f.type !== 'table')) continue;

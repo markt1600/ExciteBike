@@ -146,17 +146,17 @@ function featureHeight(f, x) {
     case 'hill': return f.h * 0.5 * (1 - Math.cos(TAU * t));
     case 'kicker': {
       const tp = 0.72;
-      if (t < tp) { const u = t / tp; return f.h * Math.pow(Math.sin(Math.PI / 2 * u), 1.15); }
+      if (t < tp) { const u = t / tp; return f.h * smooth01(u ** 1.55); }
       const u = (t - tp) / (1 - tp);
-      return f.h * (1 - u) * (1 - u);
+      return f.h * (1 - smooth01(u));
     }
     case 'table':
-      if (t < 0.28) return f.h * smooth01(t / 0.28);
-      if (t > 0.72) return f.h * smooth01((1 - t) / 0.28);
-      return f.h;
+      if (t < 0.34) return f.h * .94 * smooth01(t / 0.34);
+      if (t > 0.66) return f.h * .94 * smooth01((1 - t) / 0.34);
+      return f.h * (.94 + .06 * Math.sin(Math.PI * (t-.34)/.32) ** 2);
     case 'whoops': {
       const env = Math.min(1, Math.min(t, 1 - t) * 6);
-      return f.h * Math.abs(Math.sin(Math.PI * f.n * t)) * env;
+      return f.h * Math.sin(Math.PI * f.n * t) ** 2 * smooth01(env);
     }
   }
   return 0;
@@ -592,13 +592,15 @@ function updatePlay(dt, control) {
   }
   const wx = world.cameraX + p.x;
 
+  // Match the projected axle spacing of the bike at this lane depth.
+  const halfBase = 21.5 * BIKE_SCALE * laneScale(p.lanePos);
+  const contactY = x => (groundYAt(x-halfBase,p.lanePos) + groundYAt(x+halfBase,p.lanePos)) / 2;
   // === Terrain physics ===
   if (!p.airborne) {
-    const gF = groundYAt(wx + 20, p.lanePos), gR = groundYAt(wx - 20, p.lanePos);
+    const gF = groundYAt(wx + halfBase, p.lanePos), gR = groundYAt(wx - halfBase, p.lanePos);
     const targetY = (gF + gR) / 2;
     // Lateral movement changes screen Y, never vertical momentum.
-    const surfVy = (groundYAt(wx + 23, p.lanePos) + groundYAt(wx - 17, p.lanePos)
-      - groundYAt(wx + 17, p.lanePos) - groundYAt(wx - 23, p.lanePos)) * p.speed / 12;
+    const surfVy = (contactY(wx+3) - contactY(wx-3)) * p.speed / 6;
     // Detach when the ground drops away faster than gravity can follow (curvature * v^2 > g)
     if (surfVy > p.surfVy + GRAV * dt * 1.4 && p.surfVy < -35 && p.speed > 115 && p.landT > .09) {
       p.airborne = true;
@@ -609,7 +611,7 @@ function updatePlay(dt, control) {
     } else {
       p.springVel += clamp(p.surfVy - surfVy, -160, 160) * .24;
       p.y = targetY; p.surfVy = surfVy;
-      const grade = Math.atan2(gF - gR, 40);
+      const grade = Math.atan2(gF - gR, 2 * halfBase);
       p.tilt = damp(p.tilt, grade - p.load * .052, 24, dt);
       p.tiltVel = 0;
       const residual = Math.sin(grade - p.tilt - p.laneShiftLean);
@@ -642,7 +644,7 @@ function updatePlay(dt, control) {
     p.trickRec = Math.max(0, p.trickRec - dt);
 
     // --- Landing ---
-    const g = (groundYAt(wx-20, p.lanePos) + groundYAt(wx+20, p.lanePos)) / 2;
+    const g = contactY(wx);
     if (p.y >= g && p.vy >= p.speed * Math.tan(slopeAngleAt(wx, p.lanePos))) {
       let stomped = null;
       for (const ob of obstacles) {
@@ -687,7 +689,7 @@ function updatePlay(dt, control) {
   world.dustTimer -= dt;
   if (!p.airborne && p.speed > 80 && world.dustTimer <= 0) {
     world.dustTimer = 0.035;
-    const rx = wx - 22 * s;
+    const rx = wx - halfBase;
     P({ k: 'puff', x: rx, y: p.y - 2, vx: rand(-30, 10), vy: rand(-36, -8), g: -14, drag: 1.2,
         life: rand(0.5, 0.95), size: rand(5, 9), grow: 20 + sf * 26, a: 0.26 + sf * 0.2, color: TH.theme.dust });
     if (accel) {       // roost off the rear wheel
@@ -707,7 +709,7 @@ function updatePlay(dt, control) {
     const c = Math.cos(p.tilt), sn = Math.sin(p.tilt), lx = -36 * s, ly = -27 * s;
     P({ k: 'spark', x: wx + lx * c - ly * sn, y: p.y + lx * sn + ly * c, vx: p.speed * 0.6 - rand(80, 200), vy: rand(-50, 50), g: 100, drag: 2, life: rand(0.15, 0.35), size: 1.6, color: '255,170,60' });
   }
-  p.wheelSpin += p.speed * dt * (1 + p.slip * .65) / (12 * BIKE_SCALE * s);
+  p.wheelSpin += p.speed * dt * (1 + p.slip * .65) / (11 * BIKE_SCALE * s);
 
   genTerrainAhead(); cull();
   if (control) {

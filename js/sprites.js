@@ -2,7 +2,7 @@
 // ============ SPRITES: bike, articulated rider, hazards, pickups, gates ============
 let T = 0;                 // render time (seconds)
 let lights = [];           // dynamic lights collected while drawing: {x, y, r, c, a}
-const BIKE_SCALE = 1.14;
+const BIKE_SCALE = 1.34;
 
 const PAL_PLAYER = { body: '#fc5417', body2: '#ffffff', frame: '#16171c', helmet: '#ffffff', jersey: '#ee5014', pants: '#252831', accent: '#fff3df', num: '27' };
 const PAL_RIVALS = [
@@ -120,12 +120,19 @@ function drawRider(g, pose, pal, layer, flail) {
   g.fillStyle = pal.accent; g.fillRect(-3, -4.4, 5.8, 1.1);
   g.restore();
   // torso
-  g.strokeStyle = pal.jersey; g.lineWidth = 8.6; g.lineCap = 'round';
+  const kit = g.createLinearGradient(hx-4,hy-4,hx+6,hy+1);
+  kit.addColorStop(0,shade(pal.jersey,.42)); kit.addColorStop(.45,pal.jersey);
+  kit.addColorStop(.75,shade(pal.jersey,.78)); kit.addColorStop(1,shade(pal.jersey,.32));
+  g.strokeStyle = kit; g.lineWidth = 9.6; g.lineCap = 'round';
   g.beginPath(); g.moveTo(hx, hy - 1); g.lineTo(sx, sy + 1.5); g.stroke();
   g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 2;
   g.beginPath(); g.moveTo(hx - 2.4, hy - 3); g.lineTo(sx - 2.6, sy + 2.5); g.stroke();
   g.strokeStyle = pal.accent; g.lineWidth = 1.5;
   g.beginPath(); g.moveTo(lerp(hx, sx, 0.25) - 3.6, lerp(hy, sy, 0.25)); g.lineTo(lerp(hx, sx, 0.25) + 3.6, lerp(hy, sy, 0.25)); g.stroke();
+  g.save(); g.translate(sx,sy); g.rotate(tor);
+  g.fillStyle='#191a1b'; g.beginPath(); g.roundRect(-4,-2,8,7,2); g.fill();
+  g.fillStyle='#faf4e7'; g.font='italic 900 5px Arial'; g.textAlign='center';
+  g.textBaseline='middle'; g.fillText(pal.num,0,1.7); g.restore();
   // waist
   g.fillStyle = pal.pants; g.beginPath(); g.arc(hx, hy, 4.4, 0, TAU); g.fill();
   // head
@@ -133,7 +140,43 @@ function drawRider(g, pose, pal, layer, flail) {
   drawHelmet(g, sx + Math.sin(na) * 6.6, sy - Math.cos(na) * 6.6, tor * 0.28 + pose.head, pal);
   // near arm + glove
   const e = limb(g, sx, sy + 1, ax, ay, 9.6, 9.6, 1, 4.2, pal.jersey);
+  g.strokeStyle='#262528'; g.lineWidth=4;
+  g.beginPath(); g.moveTo(e[0],e[1]); g.lineTo(e[2],e[3]); g.stroke();
   g.fillStyle = '#17181d'; g.beginPath(); g.arc(e[2], e[3], 2.3, 0, TAU); g.fill();
+}
+
+// Axle locations measured in the 768 x 365 chassis photograph. Split the
+// moving parts at the swingarm pivot and lower fork clamp.
+function drawRaceBike(g, o, pose) {
+  const dip = clamp((o.susp || 0)*.25,-1,3);
+  const rear = clamp((o.rwOff || 0)-dip,-4,4);
+  const front = clamp((o.fwOff || 0)-dip,-4,4);
+  const rider = {...pose, hy:pose.hy+3, tor:pose.tor*.88, ax:pose.ax-7, ay:pose.ay+6, fy:pose.fy+3};
+  g.translate(0,dip);
+  if(!o.noRider) drawRider(g,rider,o.pal,0);
+  for(const [x,y,r] of [[-21,-11+rear,11],[22,-11.6+front,11.6]]){
+    g.save(); g.translate(x,y); g.rotate(o.wheel || 0);
+    g.drawImage(art.wheel,-r,-r,r*2,r*2);
+    if(o.speedFrac>.48){
+      g.globalAlpha*=.4; g.rotate(.12); g.drawImage(art.wheel,-r,-r,r*2,r*2);
+    }
+    g.restore();
+  }
+  g.save();
+  g.translate(-23.9,-34.6); g.scale(43/650,.067);
+  const fork = new Path2D('M595 256 L665 230 L740 375 L640 380 Z');
+  const arm = new Path2D('M0 276 L269 278 L289 335 L245 370 L0 370 Z');
+  const body = new Path2D();
+  body.rect(0,0,768,365); body.addPath(arm); body.addPath(fork);
+  g.save(); g.clip(body,'evenodd'); g.drawImage(art.frame,0,0); g.restore();
+  g.save(); g.translate(279,310); g.rotate(-rear/16); g.translate(-279,-310);
+  g.clip(arm); g.drawImage(art.frame,0,0); g.restore();
+  g.save(); g.clip(fork);
+  // Extend the inner stanchion to the axle as the fork unloads.
+  g.translate(0,243); g.scale(1,1+front/7.5); g.translate(0,-243);
+  g.drawImage(art.frame,0,0); g.restore();
+  g.restore();
+  if(!o.noRider) drawRider(g,rider,o.pal,1);
 }
 
 // o: {pal, wheel, fwOff, rwOff, susp, pose, turbo, speedFrac, light, noRider, flame}
@@ -145,6 +188,10 @@ function drawBike(x, y, s, tilt, o) {
   const dip = (o.susp || 0) * 0.42, sf = o.speedFrac || 0;
   const pose = o.pose || POSE_DEF;
 
+  if (art.frame && art.wheel) {
+    drawRaceBike(g, o, pose);
+    g.restore(); return;
+  }
   if (!o.noRider) { g.save(); g.translate(0, dip); drawRider(g, pose, pal, 0); g.restore(); }
 
   drawWheel(g, -21, rwY, wr, o.wheel || 0, sf);
@@ -237,10 +284,14 @@ function drawBike(x, y, s, tilt, o) {
   g.restore();
 }
 
-function groundShadow(sx, gy, w, alt, s) {
+function groundShadow(sx, gy, w, alt, s, lane=player.lanePos) {
   const k = clamp(1 - alt / 260, 0.25, 1);
-  ctx.fillStyle = 'rgba(0,0,0,' + (0.34 * k) + ')';
-  ctx.beginPath(); ctx.ellipse(sx, gy + 3, w * s * (0.6 + 0.4 * k), 5.5 * s * k, 0, 0, TAU); ctx.fill();
+  ctx.save(); ctx.translate(sx, gy+2);
+  ctx.rotate(slopeAngleAt(world.cameraX+sx,lane));
+  const shadow=ctx.createRadialGradient(0,0,0,0,0,1);
+  shadow.addColorStop(0,'rgba(15,7,3,'+(.76*k)+')'); shadow.addColorStop(1,'rgba(15,7,3,0)');
+  ctx.scale(w*s*(.95+.4*k),7*s*k); ctx.fillStyle=shadow;
+  ctx.fillRect(-1,-1,2,2); ctx.restore();
 }
 
 function drawPlayer() {
@@ -303,14 +354,14 @@ function drawRival(sx, ob) {
   const s = laneScale(ob.lane), pal = PAL_RIVALS[ob.pal % PAL_RIVALS.length];
   const gy = groundYAt(ob.worldX, ob.lane), y = ob.y > 0 ? ob.y : gy;
   if (ob.fallen) {
-    groundShadow(sx, gy, 26, 0, s);
+    groundShadow(sx, gy, 26, 0, s, ob.lane);
     drawBike(sx, gy - 3, s * 0.95, Math.PI / 2 - 0.12, { pal, wheel: ob.wheel, noRider: true });
     ctx.save(); ctx.translate(sx - 30 * s, gy - 7 * s); ctx.rotate(Math.PI / 2); ctx.scale(s, s);
     const pose = { hx: 0, hy: 0, tor: 0.1, head: 0.2, fx: -3, fy: 22, ax: 12, ay: -18 };
     drawRider(ctx, pose, pal, 0); drawRider(ctx, pose, pal, 1); ctx.restore();
     return;
   }
-  groundShadow(sx, gy, 26, gy - y, s);
+  groundShadow(sx, gy, 26, gy - y, s, ob.lane);
   const pose = ob.airborne ? Object.assign({}, POSE_DEF, POSES.air) : Object.assign({}, POSE_DEF, POSES.attack);
   drawBike(sx, y, s * 0.95, ob.tilt || 0, { pal, wheel: ob.wheel, pose, speedFrac: 0.3, light: TH.theme.night > 0.3 });
   if (TH.theme.night > 0.3) lights.push({ x: sx + 30, y: y - 20, r: 80, c: '255,236,190', a: 0.6 });
