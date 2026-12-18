@@ -1,7 +1,7 @@
 'use strict';
 // Keep the procedural scenery available while the photographs decode.
 const art = {};
-for (const name of ['canyon','loam','scrub','soil','helmet','frame','wheel','cockpit','chaser','marsh','dunes','night','storm']) {
+for (const name of ['canyon','loam','scrub','soil','helmet','frame','wheel','cockpit','controls','chaser','marsh','dunes','night','storm']) {
   const img = new Image();
   img.onload = () => { art[name] = img; };
   img.src = window.embeddedArt?.[name] || 'assets/' + name + '.webp';

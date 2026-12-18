@@ -123,6 +123,11 @@
   #viewChoice {background:#151617cc; color:white;cursor:pointer;font:700 calc(var(--u)*14) "Segoe UI",sans-serif;padding:calc(var(--u)*7) calc(var(--u)*16);border:1px solid #ffffff80;border-radius:4px}
   #corner #btnCamera[aria-pressed=true],#viewChoice[aria-pressed=true] {background:#a0360d;opacity:1;border-color:#ff874e}
   .touch .cameraRow span {display:none}
+  #tc-clutch {right:119px; bottom:105px; width:68px; height:68px; font-size:11px; background:#111a;}
+  #tc-clutch.active {background:#d65613;}
+  @media (max-width:480px), (max-height:400px) {
+    #tc-clutch {right:103px; bottom:92px; width:56px; height:56px; font-size:10px;}
+  }
 </style>
 </head>
 <body>
@@ -150,7 +155,7 @@
         <div><span class="key">X</span> Hold for air tricks</div>
       </div>
       <div class="cameraRow"><button id="viewChoice" aria-pressed="false">Side view</button><span>V to switch camera</span></div>
-      <p class="hint" id="startHint">Match the slope on touchdown for a <b>PERFECT</b> boost. Release tricks before landing. In helmet view, <b>J / L</b> also steer left and right.</p>
+      <p class="hint" id="startHint">Shifting is automatic. Hold <b>Q</b> for the clutch and rev with <b>→</b>. In helmet view, <b>J / L</b> steer left and right.</p>
       <button id="startBtn" class="btn">START RACE</button>
       <div class="best" id="menuBest"></div>
     </div>
@@ -182,6 +187,7 @@
     <span class="joy-lbl joy-left">◀ BRAKE</span><span class="joy-lbl joy-right">GAS ▶</span>
     <div id="tc-stick"></div>
   </div>
+  <div id="tc-clutch" class="tcb">CLUTCH</div>
   <div id="tc-trick" class="tcb trick">TRICK</div>
   <div id="tc-turbo" class="tcb turbo">TURBO</div>
   <div id="tc-jump"  class="tcb jump">JUMP</div>

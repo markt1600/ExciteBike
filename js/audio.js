@@ -146,30 +146,14 @@ function audioFrame(dt) {
   if (!A.ctx) return;
   const c = A.ctx, t = c.currentTime, E = A.eng, p = player;
   const active = gameState === 'play' || gameState === 'countdown' || gameState === 'levelEnd' || gameState === 'win';
-  const thr = (gameState === 'play' || gameState === 'countdown') && input.accel ? 1 : 0;
+  const thr = active ? p.throttle : 0;
   const sf = active ? p.speed / p.turboSpeed : 0;
-  // gearbox model
-  let target;
-  if (!active) target = 0;
-  else if (gameState === 'countdown') target = thr ? 0.72 + Math.sin(t * 30) * 0.04 : 0.14;
-  else {
-    // Retain the current ratio near shift points so bumps do not cause
-    // repeated up/down shifts. Wheelspin raises revs on loose surfaces.
-    const ratios = [.215,.37,.55,.76,1.04];
-    if (!p.airborne) {
-      while (E.gear < 4 && sf > ratios[E.gear]) E.gear++;
-      while (E.gear > 0 && sf < ratios[E.gear-1]*.84) E.gear--;
-    }
-    target = clamp(.16 + .83*sf/ratios[E.gear] + Math.max(0,p.slip)*.23, .14, 1);
-    if (sf < 0.04 && !thr) target = 0.13;
-    if (p.airborne && thr) target = 1.0;
-    else if (!thr) target *= 0.82;
-    if (E.gear !== E.lastGear && gameState === 'play') {
-      if (E.gear > E.lastGear) noise({ dur: 0.05, f: 1800, type: 'bandpass', vol: 0.05 });
-      E.lastGear = E.gear;
-    }
+  E.gear = p.gear;
+  if (E.gear > E.lastGear && gameState === 'play') {
+    noise({ dur: .05, f: 1800, type: 'bandpass', vol: .05 });
   }
-  E.rpm = damp(E.rpm, target, p.airborne ? 5 : 9, dt);
+  E.lastGear = E.gear;
+  E.rpm = active ? p.rpm : damp(E.rpm,0,9,dt);
   E.thr = damp(E.thr, thr, 12, dt);
   const f = 46 + E.rpm * 150 + E.gear * 7;
   const tc = 0.03;

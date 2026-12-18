@@ -99,8 +99,11 @@ function pollGamepad() {
     if (Math.abs(ax) > .4 || Math.abs(ay) > .4 || b(6) || b(7) || b(12) || b(13) || b(14) || b(15)) return;
     padPrev.ready = true;
   }
-  padIn.accel = b(7) || b(15) || ax > 0.4;
-  padIn.brake = b(6) || b(14) || ax < -0.4;
+  padIn.clutch = b(10);
+  padIn.gasAmount = b(15) || ax > .4 ? 1 : (gp.buttons[7]?.value || 0);
+  padIn.brakeAmount = b(14) || ax < -.4 ? 1 : (gp.buttons[6]?.value || 0);
+  padIn.accel = padIn.gasAmount > .05;
+  padIn.brake = padIn.brakeAmount > .05;
   padIn.up = b(12) || ay < -0.45;
   padIn.down = b(13) || ay > 0.45;
   padIn.turbo = b(1) || b(5);
@@ -154,6 +157,7 @@ function setupTouchControls() {
   const defs = [
     { id: 'tc-jump', key: null, onPress: () => { tryJump(); confirmPress(); } },
     { id: 'tc-turbo', key: 'ShiftLeft' },
+    { id: 'tc-clutch', key: 'KeyQ' },
     { id: 'tc-trick', key: 'KeyX' },
   ];
   for (const d of defs) {
@@ -174,7 +178,7 @@ function setupTouchControls() {
   $('ctlGrid').innerHTML =
     '<div><b>Stick ▶</b> Gas</div><div><b>Stick ◀</b> Brake</div><div><b>TURBO</b> Hold</div>' +
     '<div><b>Stick ▲▼</b> Lane / Flip in air</div><div><b>JUMP</b> Hop</div><div><b>TRICK</b> Hold in air</div>';
-  $('startHint').textContent = 'Tap the camera to change views. In helmet view, push the stick up to steer left or down to steer right. In the air, match the pointer to the slope.';
+  $('startHint').textContent = 'Shifting is automatic. Hold CLUTCH to rev freely. In helmet view, push the stick up to steer left or down to steer right.';
   $('startBtn').textContent = 'TAP TO START';
 }
 if (IS_TOUCH) setupTouchControls();

@@ -197,6 +197,30 @@ function drawHelmetObject(g,eye,item) {
   g.restore();
 }
 
+// Separate pose tracks let the clutch move while the throttle is open.
+// The centre crop keeps the original fender, cables and crossbar.
+function drawControls(g,p) {
+  const bars=art.cockpit;
+  const hands=art.controls;
+  if (!hands) {
+    g.drawImage(bars,-559,-4,1118,332);
+    return;
+  }
+  g.save();
+  g.scale(1.62,1.62);
+  g.drawImage(bars,bars.width*.24,0,bars.width*.52,bars.height,-156,0,312,178);
+  const pose=(side,amount)=>{
+    const frame=12+Math.round(12*clamp(amount,-1,1));
+    g.save();
+    g.scale(side,1);
+    g.drawImage(hands,(frame%5)*336,Math.floor(frame/5)*416,336,416,146,-2,168,208);
+    g.restore();
+  };
+  pose(-1,-p.clutch);
+  pose(1,p.throttle-p.brakePressure);
+  g.restore();
+}
+
 function renderHelmet(g,th) {
   const p=player, wx=world.cameraX+p.x, speed=p.speed/p.turboSpeed;
   const shake=speed*(p.airborne ? .12 : 1);
@@ -220,10 +244,10 @@ function renderHelmet(g,th) {
   g.restore();
   if(!p.crashed && art.cockpit){
     const pitch=clamp(Math.sin(p.tilt)*56,-47,47);
-    g.save();g.translate(W/2+head.yaw*.37+cam.sx*.4,365+pitch+p.fork*57+p.suspKick*2+shake*Math.sin(T*51)*3+cam.sy*.5);
+    g.save();g.translate(W/2+head.yaw*.37+cam.sx*.4,327+pitch*.58+p.fork*40+p.suspKick*1.45+shake*Math.sin(T*51)*2+cam.sy*.5+Math.sin(T*92)*p.rpm*.85);
     g.rotate(-head.roll*.74+Math.sin(T*38)*shake*.004);
     if(th.night>.3) g.filter='brightness(.7) saturate(.8)';
-    g.drawImage(art.cockpit,-559,-4,1118,332);g.restore();
+    drawControls(g,p);g.restore();
   }
   if (p.mudTime>0) {
     g.save();

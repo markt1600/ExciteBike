@@ -128,6 +128,9 @@ const keys = {};
 const padIn = { accel: false, brake: false, up: false, down: false, turbo: false, trick: false, jump: false, start: false };
 const input = { accel: false, brake: false, up: false, down: false, turbo: false, trick: false };
 function readInput() {
+  input.clutch = !!(keys.KeyQ || padIn.clutch);
+  input.gasAmount = keys.ArrowRight || keys.KeyD ? 1 : padIn.gasAmount;
+  input.brakeAmount = keys.ArrowLeft || keys.KeyA ? 1 : padIn.brakeAmount;
   input.accel = !!(keys.ArrowRight || keys.KeyD || padIn.accel);
   input.brake = !!(keys.ArrowLeft || keys.KeyA || padIn.brake);
   input.up = !!(keys.ArrowUp || keys.KeyW || padIn.up);
@@ -274,6 +277,7 @@ function makePlayer() {
     x: 250, y: laneY(2), lanePos: 2, laneVel: 0, laneShiftLean: 0,
     speed: 0, maxSpeed: 400, turboSpeed: 580,
     vy: 0, surfVy: 0, airborne: false, tilt: 0, tiltVel: 0, launchTilt: 0, airTime: 0,
+    gear: 0, nextGear: 0, shiftLeft: 0, rpm: .14, brakePressure: 0, clutch: 1, coupling: 0,
     simTime: 0, steer: 0, fork: 0, forkRate: 0, throttle: 0, mudTime: 0, slip: 0, load: 0, springVel: 0, wheelSpin: 0, heat: 0, overheat: false, turboOn: false,
     crashed: false, bobPhase: 0, suspKick: 0, fwOff: 0, rwOff: 0,
     perfectStreak: 0, invuln: 0, shield: false, spinTimer: 0,
@@ -481,7 +485,45 @@ function updateAttract(dt) {
   }
 }
 
+// Shift and hand controls run on the bike's physics clock, including when muted.
+const gearLimits = [.215, .37, .55, .76, 1.04];
+function updateTransmission(p, dt, control, starting = false) {
+  const manual = control && input.clutch;
+  const speed = p.speed / p.turboSpeed;
+  const braking = control && input.brake;
+  const demand = control && input.accel && !braking ? (input.gasAmount || 1) : 0;
+  p.brakePressure = damp(p.brakePressure, braking ? (input.brakeAmount || 1) : 0, braking ? 21 : 28, dt);
+  p.throttle = damp(p.throttle, demand, demand > p.throttle ? 12 : 24, dt);
+
+  if (!starting && !manual && !p.airborne && !p.shiftLeft) {
+    const up = p.gear < 4 && speed > gearLimits[p.gear];
+    const down = p.gear > 0 && speed < gearLimits[p.gear-1]*.84;
+    if (up || down) {
+      p.shiftLeft = .24;
+      p.nextGear = p.gear + (up ? 1 : -1);
+    }
+  }
+  let pull = 0;
+  if (p.shiftLeft > 0) {
+    p.shiftLeft = Math.max(0,p.shiftLeft-dt);
+    const elapsed = .24-p.shiftLeft;
+    pull = smooth01(elapsed/.075) * smooth01(p.shiftLeft/.13);
+    if (elapsed >= .09) p.gear = p.nextGear;
+  }
+  // Hold the clutch on the grid and feather it near idle to prevent stalls.
+  const idle = (1-smooth01(speed/.105)) * (1-p.throttle);
+  const target = starting || manual ? 1 : Math.max(pull,idle*.86);
+  p.clutch = damp(p.clutch,target,target>p.clutch ? 40 : 24,dt);
+  p.coupling = manual || starting ? 0 : 1-smooth01((p.clutch-.14)/.62);
+  const rolling = clamp(.16+.83*speed/gearLimits[p.gear]+Math.max(0,p.slip)*.23,.14,1);
+  const free = .14 + .84*p.throttle;
+  const coupled = p.airborne ? Math.max(rolling*.73,free) : rolling;
+  const revs = lerp(free,coupled,p.coupling);
+  p.rpm = damp(p.rpm,revs,revs>p.rpm ? 13 : 8,dt);
+}
+
 function updateCountdown(dt) {
+  updateTransmission(player, dt, true, true);
   const p = player;
   const wx = world.cameraX + p.x;
   p.y = groundYAt(wx, p.lanePos);
@@ -499,7 +541,7 @@ function updateCountdown(dt) {
     gameState = 'play'; stateT = 0;
     setMusic(level - 1, 'play');
     cam.kick = 0.06;
-    if (input.accel && 3.1 - accelDownAt < 0.42) holeshot(); else p.startWindow = 0.28;
+    if (!input.clutch && !input.brake && input.accel && 3.1 - accelDownAt < 0.42) holeshot(); else p.startWindow = 0.28;
   }
 }
 function holeshot() {
@@ -540,7 +582,8 @@ function updatePlay(dt, control) {
   gameTime += dt;
   if (control) stats.time += dt;
   const accel = control && input.accel, brake = control && input.brake;
-  const wantTurbo = control && input.turbo && accel;
+  updateTransmission(p, dt, control);
+  const wantTurbo = control && input.turbo && accel && !brake && !input.clutch;
 
   // === Speed ===
   if (p.heat >= 100 && !p.overheat) { p.overheat = true; SFX.overheat(); addPopup('OVERHEAT!', '#ff5a4a', 24); }
@@ -551,15 +594,14 @@ function updatePlay(dt, control) {
   p.mudTime = Math.max(0, p.mudTime - dt);
   const grip = [1, .78, .84, .94, .70][level - 1] *
     (p.mudTime > 0 ? .54 : p.spinTimer > 0 ? .38 : 1);
-  p.throttle = damp(p.throttle, accel && !brake ? 1 : 0, accel ? 9 : 16, dt);
   if (!p.airborne) {
     const slope = slopeAngleAt(wx0, p.lanePos);
     const drag = (control ? 37 : 280) + .00024 * p.speed ** 2 + (p.mudTime > 0 ? 285 : 0);
-    const drive = p.throttle * Math.max(0, (targetMax - p.speed) * 1.65 + 37 + .00024 * targetMax ** 2);
+    const drive = p.coupling * p.throttle * Math.max(0, (targetMax - p.speed) * 1.65 + 37 + .00024 * targetMax ** 2);
     // Cornering uses part of the tyre's available longitudinal grip.
     const lateral = Math.min(.78, Math.abs(p.laneVel) * .18 / Math.sqrt(grip));
     const traction = 560 * grip * Math.sqrt(1 - lateral * lateral);
-    const demand = brake ? -510 : drive;
+    const demand = drive * (1-p.brakePressure) - 510*p.brakePressure;
     const force = clamp(demand, -traction, traction);
     p.slip = damp(p.slip, (demand - force) / 620, 14, dt);
     p.load = damp(p.load, force / 560, 10, dt);
@@ -568,7 +610,7 @@ function updatePlay(dt, control) {
     p.load = damp(p.load, 0, 7, dt);
     p.speed *= Math.exp(-.025 * dt);
   }
-  if (p.startWindow > 0) { p.startWindow -= dt; if (accel && !p.prevAccel) holeshot(); }
+  if (p.startWindow > 0) { p.startWindow -= dt; if (accel && !brake && !input.clutch && !p.prevAccel) holeshot(); }
   p.prevAccel = accel;
 
   p.speed = clamp(p.speed, 0, p.turboSpeed);
