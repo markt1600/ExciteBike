@@ -274,7 +274,7 @@ function makePlayer() {
     x: 250, y: laneY(2), lanePos: 2, laneVel: 0, laneShiftLean: 0,
     speed: 0, maxSpeed: 400, turboSpeed: 580,
     vy: 0, surfVy: 0, airborne: false, tilt: 0, tiltVel: 0, launchTilt: 0, airTime: 0,
-    throttle: 0, mudTime: 0, slip: 0, load: 0, springVel: 0, wheelSpin: 0, heat: 0, overheat: false, turboOn: false,
+    simTime: 0, steer: 0, fork: 0, forkRate: 0, throttle: 0, mudTime: 0, slip: 0, load: 0, springVel: 0, wheelSpin: 0, heat: 0, overheat: false, turboOn: false,
     crashed: false, bobPhase: 0, suspKick: 0, fwOff: 0, rwOff: 0,
     perfectStreak: 0, invuln: 0, shield: false, spinTimer: 0,
     trickOn: false, trickIdx: 0, trickHold: 0, trickRec: 0, trickN: 0, trickPrev: false, airBank: [],
@@ -411,9 +411,13 @@ function update(rdt) {
     case 'menu': updateAttract(dt); break;
     case 'countdown': updateCountdown(dt); break;
     case 'play': {
-      // Keep wheel contact and spring integration stable on slower devices.
-      const steps = Math.max(1, Math.ceil(dt * 100));
-      for (let i = 0; i < steps && gameState === 'play'; i++) updatePlay(dt / steps, true);
+      // Collision and suspension use a fixed clock independent of display refresh.
+      const tick = 1 / 120;
+      player.simTime += dt;
+      while (player.simTime + 1e-10 >= tick && gameState === 'play') {
+        player.simTime -= tick;
+        updatePlay(tick, true);
+      }
       break;
     }
     case 'crashing': updateCrash(dt); break;
@@ -553,7 +557,8 @@ function updatePlay(dt, control) {
     const drag = (control ? 37 : 280) + .00024 * p.speed ** 2 + (p.mudTime > 0 ? 285 : 0);
     const drive = p.throttle * Math.max(0, (targetMax - p.speed) * 1.65 + 37 + .00024 * targetMax ** 2);
     // Cornering uses part of the tyre's available longitudinal grip.
-    const traction = 560 * grip * (1 - .18 * Math.min(1, Math.abs(p.laneVel) / 3));
+    const lateral = Math.min(.78, Math.abs(p.laneVel) * .18 / Math.sqrt(grip));
+    const traction = 560 * grip * Math.sqrt(1 - lateral * lateral);
     const demand = brake ? -510 : drive;
     const force = clamp(demand, -traction, traction);
     p.slip = damp(p.slip, (demand - force) / 620, 14, dt);
@@ -578,10 +583,16 @@ function updatePlay(dt, control) {
     if (control && (input.up || (helmetView && keys.KeyJ))) laneInput -= 1;
     if (control && (input.down || (helmetView && keys.KeyL))) laneInput += 1;
     if (p.spinTimer > 0) laneInput = -laneInput + Math.sin(p.spinTimer * 22) * 0.6;
-    p.laneVel = damp(p.laneVel, laneInput * 3.1 * Math.sqrt(grip), 13 * grip, dt);
+    // A tyre rolls into a turn. Limit changes of direction on loose ground,
+    // and reduce lateral authority under heavy braking.
+    const steering = smooth01(p.speed / 120) * (brake ? .8 : 1);
+    const target = laneInput * steering * 3.25 * Math.sqrt(grip);
+    p.steer = damp(p.steer, target, 23, dt);
+    const response = clamp((p.steer-p.laneVel)*18, -40*grip, 40*grip);
+    p.laneVel += response*dt;
     if ((p.lanePos <= 0 && p.laneVel < 0) || (p.lanePos >= NUM_LANES - 1 && p.laneVel > 0)) p.laneVel = 0;
     p.lanePos = clamp(p.lanePos + p.laneVel * dt, 0, NUM_LANES - 1);
-  } else p.laneVel = 0;
+  } else { p.laneVel = 0; p.steer = 0; }
   if (p.spinTimer > 0) p.spinTimer = Math.max(0, p.spinTimer - dt);
   p.laneShiftLean += (-p.laneVel * 0.024 - p.laneShiftLean) * Math.min(1, dt * 9);
 
@@ -602,18 +613,26 @@ function updatePlay(dt, control) {
     const targetY = (gF + gR) / 2;
     // Lateral movement changes screen Y, never vertical momentum.
     const surfVy = (contactY(wx+3) - contactY(wx-3)) * p.speed / 6;
-    // Detach when the ground drops away faster than gravity can follow (curvature * v^2 > g)
-    if (surfVy > p.surfVy + GRAV * dt * 1.4 && p.surfVy < -35 && p.speed > 115 && p.landT > .09) {
+    // Derive unloading from longitudinal curvature, never from lane changes.
+    const curvature = (contactY(wx+5)+contactY(wx-5)-2*targetY)/25;
+    const unloading = curvature*p.speed*p.speed;
+    if (unloading > GRAV*1.25 && surfVy < -35 && p.speed > 115 && p.landT > .09) {
       p.airborne = true;
-      p.vy = clamp(p.surfVy, -1100, 200);
+      p.vy = clamp(surfVy, -1100, 200);
       p.airTime = 0; p.launchTilt = p.tilt; p.tiltVel = clamp(p.tiltVel, -1, 1);
       p.airBank = []; p.trickN = 0;
       if (p.vy < -260) { SFX.jump(); emitDust(wx - 12, p.y, 6); emitChunks(wx - 16, p.y, 6, -40); }
     } else {
-      p.springVel += clamp(p.surfVy - surfVy, -160, 160) * .24;
+      p.springVel -= clamp(unloading,-4400,4400)*dt*.24;
       p.y = targetY; p.surfVy = surfVy;
       const grade = Math.atan2(gF - gR, 2 * halfBase);
-      p.tilt = damp(p.tilt, grade - p.load * .052, 24, dt);
+      // Braking compresses the front fork. A bump travels from the front
+      // contact patch to the rear, producing a separate pitch impulse.
+      const axleRate = (slopeAngleAt(wx+halfBase,p.lanePos)-slopeAngleAt(wx-halfBase,p.lanePos))*p.speed/(2*halfBase);
+      const bias = clamp(-p.load*.069-axleRate*.011,-.14,.14);
+      p.forkRate += (385*(bias-p.fork)-25*p.forkRate)*dt;
+      p.fork = clamp(p.fork+p.forkRate*dt,-.16,.16);
+      p.tilt = damp(p.tilt, grade+p.fork, 30, dt);
       p.tiltVel = 0;
       const residual = Math.sin(grade - p.tilt - p.laneShiftLean);
       p.fwOff = clamp(22 * residual, -6, 6);
@@ -622,7 +641,8 @@ function updatePlay(dt, control) {
   }
   if (p.airborne) {
     p.airTime += dt;
-    p.vy += GRAV * dt; p.y += p.vy * dt;
+    p.fork = damp(p.fork,0,12,dt); p.forkRate = damp(p.forkRate,0,18,dt);
+    p.y += (p.vy + .5*GRAV*dt)*dt; p.vy += GRAV*dt;
     let rot = 0;
     if (control && input.up) rot -= 1;
     if (control && input.down) rot += 1;
@@ -833,6 +853,7 @@ function landOnGround(wx, g) {
   const closingSpeed = p.vy * Math.cos(slopeAng) - p.speed * Math.sin(slopeAng);
   const impact = clamp(closingSpeed / 850, 0, 1);
   p.springVel = 60 + impact * 340;
+  p.forkRate = clamp(diff*impact*11,-3,3);
   if (p.trickOn && p.trickHold < 0.22) { p.trickOn = false; }   // tapped too late to matter
 
   p.y = g; p.airborne = false; p.surfVy = p.speed * Math.tan(slopeAng); p.tiltVel = 0; p.landT = 0;

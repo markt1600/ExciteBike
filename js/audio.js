@@ -153,10 +153,14 @@ function audioFrame(dt) {
   if (!active) target = 0;
   else if (gameState === 'countdown') target = thr ? 0.72 + Math.sin(t * 30) * 0.04 : 0.14;
   else {
-    const gpos = clamp(sf * 5.2, 0, 4.999);
-    E.gear = Math.floor(gpos);
-    const within = gpos - E.gear;
-    target = 0.3 + 0.7 * within;
+    // Retain the current ratio near shift points so bumps do not cause
+    // repeated up/down shifts. Wheelspin raises revs on loose surfaces.
+    const ratios = [.215,.37,.55,.76,1.04];
+    if (!p.airborne) {
+      while (E.gear < 4 && sf > ratios[E.gear]) E.gear++;
+      while (E.gear > 0 && sf < ratios[E.gear-1]*.84) E.gear--;
+    }
+    target = clamp(.16 + .83*sf/ratios[E.gear] + Math.max(0,p.slip)*.23, .14, 1);
     if (sf < 0.04 && !thr) target = 0.13;
     if (p.airborne && thr) target = 1.0;
     else if (!thr) target *= 0.82;

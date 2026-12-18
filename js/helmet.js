@@ -13,11 +13,11 @@ function updateHead(dt) {
   const p=player, fall=p.crashed ? smooth01(stateT/.65) : 0;
   const slope=slopeAngleAt(world.cameraX+p.x,p.lanePos);
   // The rider keeps sight of the landing while the chassis pitches beneath them.
-  const pitch=p.airborne ? clamp(p.vy*.00037+.085*Math.sin(p.tilt),-.2,.25) : slope*.46;
+  const pitch=p.airborne ? clamp(p.vy*.00037+.085*Math.sin(p.tilt),-.2,.25) : slope*.46+p.fork*.62;
   head.pitch=damp(head.pitch,clamp(pitch,-.34,.32),11,dt);
   head.roll=damp(head.roll,p.laneVel*.029+fall*.51,8,dt);
   head.yaw=damp(head.yaw,-p.laneVel*15,10,dt);
-  head.drop=damp(head.drop,fall*39+p.suspKick*.55+(p.turboOn?4:0),14,dt);
+  head.drop=damp(head.drop,fall*39+p.suspKick*.55+p.fork*15+(p.turboOn?4:0),14,dt);
   head.horizon=201-head.pitch*390;
 }
 
@@ -210,7 +210,7 @@ function renderHelmet(g,th) {
   const scale=p.crashed?1.65:1;
   g.drawImage(photo,eye.cx-650*scale,eye.horizon-306*scale,1300*scale,480*scale);
   if(skyBoltT>0)drawSkyBolt();
-  drawHelmetRoad(g,eye);
+  if (!Track3D.draw(g,eye)) drawHelmetRoad(g,eye);
   if(th.night>.3){
     const beam=g.createRadialGradient(eye.cx,322,25,eye.cx,322,480);
     beam.addColorStop(0,'rgba(255,229,180,.22)');beam.addColorStop(.49,'rgba(22,31,57,.09)');
@@ -220,7 +220,7 @@ function renderHelmet(g,th) {
   g.restore();
   if(!p.crashed && art.cockpit){
     const pitch=clamp(Math.sin(p.tilt)*56,-47,47);
-    g.save();g.translate(W/2+head.yaw*.37+cam.sx*.4,365+pitch+p.suspKick*2+shake*Math.sin(T*51)*3+cam.sy*.5);
+    g.save();g.translate(W/2+head.yaw*.37+cam.sx*.4,365+pitch+p.fork*57+p.suspKick*2+shake*Math.sin(T*51)*3+cam.sy*.5);
     g.rotate(-head.roll*.74+Math.sin(T*38)*shake*.004);
     if(th.night>.3) g.filter='brightness(.7) saturate(.8)';
     g.drawImage(art.cockpit,-559,-4,1118,332);g.restore();
