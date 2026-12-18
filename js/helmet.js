@@ -3,7 +3,20 @@ let helmetView = false;
 try { helmetView = localStorage.getItem('tt_camera') === 'helmet'; } catch (_) {}
 const head = { roll:0, pitch:0, yaw:0, drop:0, horizon:200 };
 function setCamera(first) {
+  const changed = helmetView !== first;
   helmetView = first;
+  if (changed) for (const k of ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyW','KeyA','KeyS','KeyD']) keys[k]=false;
+  const dirs = first ? ['↑','↓','←','→'] : ['→','←','↑','↓'];
+  const key = k => '<span class="key">'+k+'</span>';
+  const action = i => IS_TOUCH ? '<b>Stick '+dirs[i]+'</b>' : key(dirs[i]);
+  $('ctlGrid').innerHTML = [
+    action(0)+' Gas', action(1)+' Brake', (IS_TOUCH?'':key('Shift'))+' Turbo',
+    action(2)+(IS_TOUCH?dirs[3]:key(dirs[3]))+(first?' Steer / Flip':' Lane / Flip'),
+    (IS_TOUCH?'<b>JUMP</b>':key('Space'))+' Hop', (IS_TOUCH?'<b>TRICK</b>':key('X'))+' Hold in air'
+  ].map(s=>'<div>'+s+'</div>').join('');
+  $('startHint').textContent = 'Shifting is automatic. Hold '+(IS_TOUCH?'CLUTCH':'Q')+' and press '+dirs[0]+' to rev freely. '+(first?'Steer left or right on the ground. In the air, use the same controls to rotate.':'Match the slope on touchdown for a perfect landing.');
+  const labels=first ? ['GAS ▲','▼ BRAKE','◀ LEFT','RIGHT ▶'] : ['LANE ▲','▼ LANE','◀ BRAKE','GAS ▶'];
+  document.querySelectorAll('.joy-lbl').forEach((el,i)=>el.textContent=labels[i]);
   try { localStorage.setItem('tt_camera',first ? 'helmet' : 'side'); } catch (_) {}
   $('btnCamera').setAttribute('aria-pressed',String(first));
   $('viewChoice').textContent = first ? 'Helmet view' : 'Side view';
@@ -166,7 +179,7 @@ function drawHelmetObject(g,eye,item) {
       const lift=(obj.alt-heightAt(x,l))*.77;
       g.translate(0,-lift); g.scale(.81,.81); g.translate(0,obj.alt-laneY(l));
       drawCoin(obj,0);
-    }else if(obj.type==='rival' && art.chaser){
+    }else if(obj.type==='rival'){
       const lift=obj.airborne?Math.max(0,groundYAt(x,l)-obj.y)*.77:0;
       g.fillStyle='rgba(20,12,5,.42)';g.beginPath();g.ellipse(0,0,14,4,0,0,TAU);g.fill();
       if(!obj.fallen && !obj.airborne){
@@ -177,8 +190,8 @@ function drawHelmetObject(g,eye,item) {
         }
         g.globalAlpha=1;
       }
-      g.translate(0,-lift);g.rotate(obj.fallen?1.4:Math.sin(T*4+obj.seed)*.026);
-      g.drawImage(art.chaser,-15,-69,30,70);
+      g.translate(0,-lift);
+      Rival3D.draw(g,obj,Math.PI/2+Math.atan2((l-lane)*88,z));
     }else if(obj.type==='boost'){
       // Project the boost pad onto the dirt, pointing along the course.
       const half=26, depth=clamp(50*alt/z,4,32);

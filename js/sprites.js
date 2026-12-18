@@ -351,19 +351,11 @@ function drawPlayer() {
 }
 
 function drawRival(sx, ob) {
-  const s = laneScale(ob.lane), pal = PAL_RIVALS[ob.pal % PAL_RIVALS.length];
-  const gy = groundYAt(ob.worldX, ob.lane), y = ob.y > 0 ? ob.y : gy;
-  if (ob.fallen) {
-    groundShadow(sx, gy, 26, 0, s, ob.lane);
-    drawBike(sx, gy - 3, s * 0.95, Math.PI / 2 - 0.12, { pal, wheel: ob.wheel, noRider: true });
-    ctx.save(); ctx.translate(sx - 30 * s, gy - 7 * s); ctx.rotate(Math.PI / 2); ctx.scale(s, s);
-    const pose = { hx: 0, hy: 0, tor: 0.1, head: 0.2, fx: -3, fy: 22, ax: 12, ay: -18 };
-    drawRider(ctx, pose, pal, 0); drawRider(ctx, pose, pal, 1); ctx.restore();
-    return;
-  }
-  groundShadow(sx, gy, 26, gy - y, s, ob.lane);
-  const pose = ob.airborne ? Object.assign({}, POSE_DEF, POSES.air) : Object.assign({}, POSE_DEF, POSES.attack);
-  drawBike(sx, y, s * 0.95, ob.tilt || 0, { pal, wheel: ob.wheel, pose, speedFrac: 0.3, light: TH.theme.night > 0.3 });
+  const s=laneScale(ob.lane), gy=groundYAt(ob.worldX,ob.lane);
+  const y=ob.airborne ? ob.y : (groundYAt(ob.worldX-23,ob.lane)+groundYAt(ob.worldX+23,ob.lane))*.5;
+  groundShadow(sx,gy,26,gy-y,s,ob.lane);
+  ctx.save();ctx.translate(sx,y);ctx.scale(s*1.1,s*1.1);
+  Rival3D.draw(ctx,ob);ctx.restore();
   if (TH.theme.night > 0.3) lights.push({ x: sx + 30, y: y - 20, r: 80, c: '255,236,190', a: 0.6 });
 }
 

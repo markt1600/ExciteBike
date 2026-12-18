@@ -107,25 +107,19 @@ function mesh(twist,pull){
     leather([[x,4+j,24,8.4-j*.36],[x+2,13+j,25,7-j*.28]],7);
     leather([[x-3,5+j,31,1.3],[x,10+j,32,1.4],[x+4,11+j,30,1]],4);
   }
-  // Double stitching, rubber cuff and raised wrist fastening.
-  for(let j=0;j<10;j++){
-    const y=18+2*j;
-    leather([[215+j*.86,y,26+j*.12,.62],[216+j*.86,y+1,26+j*.12,.62]],6);
-    leather([[260-j*.6,y,25,.62],[259-j*.6,y+1,25,.62]],8);
-  }
-  leather([[230,43,28,2],[246,45,29,2],[263,43,23,2]],7);
-  leather([[232,46,28,.8],[246,48,29,.8],[262,46,24,.8]],9);
+  // Wrist closure and leather piping. The panel is UV mapped in hand space.
+  leather([[229,46,29,2],[246,48,29,2],[261,45,23,2]],7);
+  leather([[232,46,30,.7],[246,48,31,.7],[261,45,25,.7]],9);
   for(let i=0;i<5;i++)leather([[232+i*3,51,31,1],[234+i*3,56,29,1]],4);
-  // Segmented dorsal impact protector and contrasting piping.
-  for(let j=0;j<3;j++){
-    const y=18+6*j;
-    leather([[218+j*3,y,27,2.5],[234,y+4,32,3],[251-j*2,y,29,2.5]],j===1?2:7);
-  }
-  leather([[224,32,27,1],[239,38,30,1],[257,32,26,1]],6);
+}
+let weave,panel;
+function texel(u,v){
+  return 3*((Math.floor(v*512)&511)*512+(Math.floor(u*512)&511));
 }
 function draw(twist,pull){
   depth.fill(-10000);material.fill(0);mesh(twist,pull);
   const image=Buffer.alloc(size*4);
+  const angle=twist*.76, co=Math.cos(angle), si=Math.sin(angle);
   for(let i=W;i<size-W;i++){
     const m=material[i];if(!m)continue;
     const x=i%W,y=i/W|0,d=depth[i];
@@ -140,15 +134,33 @@ function draw(twist,pull){
       occlusion+=cap((depth[i+a]-d)/step-.55)*.036||0;
     }
     const grain=(Math.sin(x*12.9898+y*78.233)*43758.54)%1;
-    const fabric=metal?0:Math.sin(x*1.63+y*.57)*Math.sin(y*1.75-x*.2)*.11;
-    const dirt=Math.max(0,Math.sin(.045*x+.032*y)+Math.sin(.07*y-.05*x)+grain*1.8-1.45);
-    const lum=(.43+.75*light+fabric+grain*.32)*(1-occlusion);
-    for(let j=0;j<3;j++)image[i*4+j]=cap(palette[m][j]*lum+shine*(metal?106:21)+grain*12+dirt*(21-j*5)+light*(j===0?11:4),0,255);
+    // Invert camera projection, then undo the throttle rotation to keep the
+    // stitching registered to the hand instead of the screen.
+    const X=146+x/S, Y=(y/S-76+d/S)*Math.SQRT1_2, Z=(d/S-y/S+76)*Math.SQRT1_2;
+    const along=Y*co-Z*si, up=Y*si+Z*co;
+    const u=(X-235-along*.17)/(65-along*.21)+.5;
+    const v=(along-1+.07*(X-235))/45;
+    const patch=texel(cap(u,.002,.998),cap(v,.002,.998));
+    const cloth=texel((X+.28*up)/49,(along-.38*up)/55);
+    const knuckle=up>14 && X>200 && v>0 && v<1 && u>0 && u<1;
+    const dust=Math.max(0,Math.sin(.065*x+.031*y)+Math.sin(.079*y-.046*x)+grain*2-1.47);
+    const lum=(.51+.71*light+grain*.17)*(1-occlusion);
+    for(let j=0;j<3;j++){
+      let color=palette[m][j];
+      if(knuckle)color=panel[patch+j];
+      else if(!metal && X>195){
+        const thread=weave[cloth+j];
+        color=(m===3||m===9) ? color*(.52+thread/73) : .48*color+thread*.86;
+      }
+      image[i*4+j]=cap(color*lum+shine*(metal?106:19)+grain*11+dust*(24-j*6)+light*(j===0?11:4),0,255);
+    }
     image[i*4+3]=255;
   }
   return sharp(image,{raw:{width:W,height:H,channels:4}}).resize(W/2,H/2).png().toBuffer();
 }
 (async()=>{
+  [weave,panel]=await Promise.all(['weave','panel'].map(name=>
+    sharp(__dirname+'/'+name+'.webp').removeAlpha().raw().toBuffer()));
   const layers=[];
   for(let i=-12;i<=12;i++){
     const input=await draw(Math.max(0,i/12),Math.max(0,-i/12));

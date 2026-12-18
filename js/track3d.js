@@ -27,7 +27,7 @@ const Track3D = (() => {
   in vec3 material;
   in float distanceZ;
   uniform vec4 camera;
-  uniform sampler2D soil, vegetation, rider, signs;
+  uniform sampler2D soil, vegetation, signs, kit;
   uniform vec3 haze, dirtColor;
   uniform float night, wet;
   out vec4 result;
@@ -37,7 +37,12 @@ const Track3D = (() => {
     float kind=material.x;
     float fog=smoothstep(240.,1980.,distanceZ);
     float beam=(1.-smoothstep(30.,190.,abs(world.x-camera.x)))*(1.-smoothstep(125.,545.,distanceZ));
-    if(kind<.5){
+    if(kind>8.5){
+      vec2 uv=vec2((material.y+floor(kind-8.5))*.2,material.z);
+      vec4 texel=texture(kit,uv);
+      c=mix(vec3(.115,.115,.125),texel.rgb,texel.a)*data;
+      c*=mix(vec3(1.),vec3(.32,.4,.61)+beam*.75,night);
+    }else if(kind<.5){
       vec2 coord=world.xz;
       float lane=floor((coord.x+176.)/88.);
       float groove=sin(coord.y*.029+lane*1.7)*2.4+sin(coord.y*.008+lane*2.3)*5.1;
@@ -75,7 +80,6 @@ const Track3D = (() => {
     }else if(kind<4.5){
       vec4 sampleColor;
       if(kind<2.5) sampleColor=texture(vegetation,data.xy);
-      else if(kind<3.5) sampleColor=texture(rider,data.xy);
       else sampleColor=texture(signs,data.xy);
       if(sampleColor.a<.42) discard;
       c=sampleColor.rgb*data.z;
@@ -130,27 +134,43 @@ const Track3D = (() => {
         if((j+k)%2)c.fillRect(x+j*32,y+10+k*32,32,32);
     }
     const ext=gl.getExtension('EXT_texture_filter_anisotropic');
-    [art.loam,art.scrub,art.chaser,signs].forEach((img,i)=>{
+    // Extract garment and helmet materials into five numbered team variants.
+    const kit=mkCanvas(2100,970), k=kit.getContext('2d');
+    [14,27,53,86,39].forEach((number,i)=>{
+      const x=i*420;
+      k.filter='hue-rotate('+[0,135,248,170,55][i]+'deg)';
+      k.drawImage(art.chaser,x,0);k.filter='none';
+      k.fillStyle='#171a22';k.beginPath();k.roundRect(x+159,137,119,108,9);k.fill();
+      k.textAlign='center';k.fillStyle='#f4f3ea';k.font='italic 900 88px Arial';
+      k.fillText(String(number),x+216,221);
+    });
+    [art.loam,art.scrub,signs,kit].forEach((img,i)=>{
       gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,img);
       gl.generateMipmap(gl.TEXTURE_2D);
       if(i)for(const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE);
       if(ext && !i)gl.texParameterf(gl.TEXTURE_2D,ext.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(8,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
-      gl.uniform1i(uniform(['soil','vegetation','rider','signs'][i]),i);
+      gl.uniform1i(uniform(['soil','vegetation','signs','kit'][i]),i);
     });
     gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
     const vb=gl.createBuffer(),ib=gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,vb);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,ib);
     for(let i=0;i<3;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,36,12*i);}
-    const v=new Float32Array(9*70000), ix=new Uint32Array(330000);
+    let v=new Float32Array(9*70000), ix=new Uint32Array(330000);
     let count=0,num=0;
     function point(x,y,z,a,b,c,id=0,shade=0,lit=0){
+      if(count*9>=v.length){
+        const enlarged=new Float32Array(v.length*2);enlarged.set(v);v=enlarged;
+      }
       const i=count*9;
       v[i]=x;v[i+1]=y;v[i+2]=z;v[i+3]=a;v[i+4]=b;v[i+5]=c;
       v[i+6]=id;v[i+7]=shade;v[i+8]=lit;
       return count++;
     }
     function quad(a,b=a+1,c=a+2,d=a+3){
+      if(num+6>ix.length){
+        const enlarged=new Uint32Array(ix.length*2);enlarged.set(ix);ix=enlarged;
+      }
       ix[num++]=a;ix[num++]=b;ix[num++]=c;ix[num++]=c;ix[num++]=d;ix[num++]=a;
     }
     function face(a,b,c,d,color,lit=0){
@@ -266,9 +286,12 @@ const Track3D = (() => {
         switch(ob.type){
           case 'rival':{
             const lift=ob.airborne?Math.max(0,groundYAt(z,ob.lane)-ob.y)*.77:0;
-            shadow(x-5,z,20,26,.68);
-            if(!ob.fallen)card(x,y+lift,z,31,71,3,1,Math.sin(T*4+ob.seed)*1.25);
-            else card(x,y,z,51,14,3,.65,12);
+            const base=ob.airborne ? y+lift : (elevation(x,z-23)+elevation(x,z+23))*.5;
+            shadow(x-4,z,17,44,.68);
+            shadow(x,z-23,5,12,.84);
+            shadow(x,z+23,5,12,.84);
+            Rival3D.build(ob,z-wx<520,(dx,dy,dz,r,g,b,kind=1,u=0,v=0)=>
+              point(x+dx,base+dy,z+dz,r,g,b,kind,u,v),quad,true);
             break;
           }
           case 'shield':card(x,y+16+Math.sin(T*5)*3,z,26,26,6,1,0,-1);break;
@@ -355,7 +378,7 @@ const Track3D = (() => {
   return {
     get ready(){return !!renderer && !failed;},
     draw(g,eye){
-      if(failed || !art.loam || !art.scrub || !art.chaser || (location.protocol==='file:'&&!window.embeddedArt))return false;
+      if(failed || !art.loam || !art.chaser || !art.scrub || (location.protocol==='file:'&&!window.embeddedArt))return false;
       try{
         if(!renderer)renderer=create();
         if(!renderer){failed=true;return false;}

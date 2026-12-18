@@ -49,7 +49,6 @@ function toggleFullscreen() {
 }
 if (A.muted) $('muteWave').setAttribute('d', 'M16 9l6 6M22 9l-6 6');
 
-setCamera(helmetView);
 for (const button of [$('btnCamera'),$('viewChoice')]) {
   button.addEventListener('click', () => { setCamera(!helmetView); button.blur(); });
 }
@@ -100,12 +99,12 @@ function pollGamepad() {
     padPrev.ready = true;
   }
   padIn.clutch = b(10);
-  padIn.gasAmount = b(15) || ax > .4 ? 1 : (gp.buttons[7]?.value || 0);
-  padIn.brakeAmount = b(14) || ax < -.4 ? 1 : (gp.buttons[6]?.value || 0);
-  padIn.accel = padIn.gasAmount > .05;
-  padIn.brake = padIn.brakeAmount > .05;
-  padIn.up = b(12) || ay < -0.45;
-  padIn.down = b(13) || ay > 0.45;
+  const up = b(12) || ay < -.45, down = b(13) || ay > .45;
+  const left = b(14) || ax < -.4, right = b(15) || ax > .4;
+  padIn.gasAmount = (helmetView ? up : right) ? 1 : (gp.buttons[7]?.value || 0);
+  padIn.brakeAmount = (helmetView ? down : left) ? 1 : (gp.buttons[6]?.value || 0);
+  padIn.up = helmetView ? left : up;
+  padIn.down = helmetView ? right : down;
   padIn.turbo = b(1) || b(5);
   padIn.trick = b(2) || b(3) || b(4);
   if (b(3) && !padPrev.camera) setCamera(!helmetView);
@@ -175,13 +174,10 @@ function setupTouchControls() {
   };
   stageEl.addEventListener('touchstart', tap, { passive: false });
 
-  $('ctlGrid').innerHTML =
-    '<div><b>Stick ▶</b> Gas</div><div><b>Stick ◀</b> Brake</div><div><b>TURBO</b> Hold</div>' +
-    '<div><b>Stick ▲▼</b> Lane / Flip in air</div><div><b>JUMP</b> Hop</div><div><b>TRICK</b> Hold in air</div>';
-  $('startHint').textContent = 'Shifting is automatic. Hold CLUTCH to rev freely. In helmet view, push the stick up to steer left or down to steer right.';
   $('startBtn').textContent = 'TAP TO START';
 }
 if (IS_TOUCH) setupTouchControls();
+setCamera(helmetView);
 
 // ---------- loop ----------
 let last = performance.now();

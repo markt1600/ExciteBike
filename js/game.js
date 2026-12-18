@@ -125,16 +125,18 @@ const TRICKS = [
 
 // ============ INPUT ============
 const keys = {};
-const padIn = { accel: false, brake: false, up: false, down: false, turbo: false, trick: false, jump: false, start: false };
+const padIn = { gasAmount: 0, brakeAmount: 0, up: false, down: false, turbo: false, trick: false, jump: false, start: false };
 const input = { accel: false, brake: false, up: false, down: false, turbo: false, trick: false };
 function readInput() {
   input.clutch = !!(keys.KeyQ || padIn.clutch);
-  input.gasAmount = keys.ArrowRight || keys.KeyD ? 1 : padIn.gasAmount;
-  input.brakeAmount = keys.ArrowLeft || keys.KeyA ? 1 : padIn.brakeAmount;
-  input.accel = !!(keys.ArrowRight || keys.KeyD || padIn.accel);
-  input.brake = !!(keys.ArrowLeft || keys.KeyA || padIn.brake);
-  input.up = !!(keys.ArrowUp || keys.KeyW || padIn.up);
-  input.down = !!(keys.ArrowDown || keys.KeyS || padIn.down);
+  const up = keys.ArrowUp || keys.KeyW, down = keys.ArrowDown || keys.KeyS;
+  const left = keys.ArrowLeft || keys.KeyA, right = keys.ArrowRight || keys.KeyD;
+  input.gasAmount = (helmetView ? up : right) ? 1 : padIn.gasAmount;
+  input.brakeAmount = (helmetView ? down : left) ? 1 : padIn.brakeAmount;
+  input.accel = input.gasAmount > .05;
+  input.brake = input.brakeAmount > .05;
+  input.up = !!((helmetView ? left : up) || padIn.up);
+  input.down = !!((helmetView ? right : down) || padIn.down);
   input.turbo = !!(keys.ShiftLeft || keys.ShiftRight || padIn.turbo);
   input.trick = !!(keys.KeyX || keys.KeyE || keys.KeyC || padIn.trick);
 }
@@ -1085,7 +1087,8 @@ function updateRivals(dt) {
   const p = player;
   for (const ob of obstacles) {
     if (ob.type !== 'rival' || ob.fallen) continue;
-    ob.worldX += ob.spd * dt; ob.wheel += ob.spd * dt * 0.06;
+    const oldLane = ob.lane;
+    ob.worldX += ob.spd * dt; ob.wheel += ob.spd * dt / 11.5;
     const g = groundYAt(ob.worldX, ob.lane);
     if (ob.y === 0) ob.y = g;
     if (ob.airborne) {
@@ -1101,6 +1104,9 @@ function updateRivals(dt) {
         if (Math.abs(dlane) > 0.04) ob.lane = clamp(ob.lane + Math.sign(dlane) * Math.min(Math.abs(dlane), (level - 1) * 0.22 * dt), 0, NUM_LANES - 1);
       }
     }
+    const lateral = (ob.lane-oldLane)/dt;
+    ob.turn = damp(ob.turn || 0,lateral,8,dt);
+    ob.travel = damp(ob.travel || 0,ob.airborne ? -1.4 : clamp(-ob.lastVy*.006,-1,2.5),15,dt);
   }
 }
 
