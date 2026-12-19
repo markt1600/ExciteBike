@@ -701,6 +701,15 @@ function renderHUD() {
   g.fillStyle = pg; g.beginPath(); g.roundRect(px0, py - 2, Math.max(4, pw * prog), 4, 2); g.fill();
   for (let i = 0; i < 4; i++) { g.fillStyle = (i & 1) ? '#111' : '#fff'; g.fillRect(px0 + pw - 2 + (i >> 1) * 3, py - 4 + (i & 1 ^ (i >> 1)) * 4, 3, 4); }
   g.save(); g.translate(px0 + pw * prog, py); g.scale(1.1, 1.1); drawHelmet(g, 0, 0, 0, PAL_PLAYER); g.restore();
+  if (world.grid.length && gameState !== 'countdown') {
+    const place = (gameState==='win'||gameState==='levelEnd') ? results.place : racePlace();
+    ht(g, 'POS  '+place+' / 4', px0, 50, 15, place===1?'#ffd83b':'#fff', 'left');
+    for (const b of world.grid) {
+      const x = px0 + pw*clamp((b.worldX-START_X)/(FINISH_X-START_X),0,1);
+      g.fillStyle = ['#55baff','#ff604e','#a8eb4a'][b.pal];
+      g.beginPath(); g.arc(x,py-3+b.pal*3,3,0,TAU); g.fill();
+    }
+  }
   ht(g, fmtTime(stats.time), W / 2, 50, 15, '#ffffff', 'center');
 
   // ---- speed + heat gauge
@@ -797,7 +806,7 @@ function drawResults(g) {
   const R = results, t = stateT, win = gameState === 'win';
   if (t < 0.5) {
     const k = t / 0.5; g.save(); g.globalAlpha = k; g.translate(W / 2, 270); g.scale(2 - k, 2 - k);
-    ht(g, win ? 'CHAMPION!' : 'FINISH!', 0, 0, 90, '#ffd83b', 'center', { stroke: 12 }); g.restore(); return;
+    ht(g, win && R.place===1 ? 'CHAMPION!' : 'FINISH!', 0, 0, 90, '#ffd83b', 'center', { stroke: 12 }); g.restore(); return;
   }
   const a = clamp((t - 0.5) / 0.35, 0, 1), pw = 600, ph = 392, px = (W - pw) / 2, py = 74 + (1 - smooth01(a)) * 40;
   g.save(); g.globalAlpha = a;
@@ -805,14 +814,14 @@ function drawResults(g) {
   g.strokeStyle = 'rgba(255,255,255,0.16)'; g.lineWidth = 1.5; g.stroke();
   const hg = g.createLinearGradient(px, 0, px + pw, 0); hg.addColorStop(0, '#ff7a2f'); hg.addColorStop(1, '#ff4f9a');
   g.fillStyle = hg; g.beginPath(); g.roundRect(px, py, pw, 6, [18, 18, 0, 0]); g.fill();
-  ht(g, win ? 'TURBO TRAIL CHAMPION' : 'STAGE ' + level + ' CLEAR', W / 2, py + 52, 38, '#ffd83b', 'center', { stroke: 7 });
+  ht(g, win ? (R.place===1?'TURBO TRAIL CHAMPION':'TOUR COMPLETE') : 'STAGE ' + level + ' CLEAR', W / 2, py + 52, 38, '#ffd83b', 'center', { stroke: 7 });
   ht(g, cfgOf().name + '  —  “' + cfgOf().quote + '”', W / 2, py + 78, 13, 'rgba(255,255,255,0.8)', 'center', { stroke: 0, weight: 600 });
   const rows = [
     ['TIME', fmtTime(R.time), R.timeBonus],
     ['COINS', '× ' + R.coins, R.coinBonus],
     ['CLEAN RUN', R.cleanBonus ? 'NO CRASHES' : '—', R.cleanBonus],
-    ['BEST COMBO', '×' + R.bestCombo, null],
-    ['TRICKS LANDED', String(R.tricks), null],
+    ['TRICKS  /  BEST COMBO', R.tricks + '  /  ×' + R.bestCombo, null],
+    ['RACE POSITION', R.place + ' / 4', R.raceBonus],
   ];
   let shown = 0;
   rows.forEach((r, i) => {

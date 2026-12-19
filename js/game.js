@@ -10,7 +10,7 @@ const COMBO_TIME = 6;
 const LEVELS = [
   {
     name: 'SUNRISE CANYON', quote: 'Just stretching the throttle.',
-    hazardRate: 0.05, hazards: ['mud'], rivalRate: 0.10, boostRate: 0.12,
+    hazardRate: 0.05, hazards: ['mud'], boostRate: 0.12,
     terrain: { kicker: 0.30, hill: 0.30, whoops: 0.14, table: 0.26 },
     hMult: 0.85, gapMin: 200, gapMax: 460,
     theme: {
@@ -26,7 +26,7 @@ const LEVELS = [
   },
   {
     name: 'MUDLAND MARSH', quote: 'You found your groove.',
-    hazardRate: 0.16, hazards: ['mud', 'oil'], rivalRate: 0.12, boostRate: 0.11,
+    hazardRate: 0.16, hazards: ['mud', 'oil'], boostRate: 0.11,
     terrain: { kicker: 0.26, hill: 0.26, whoops: 0.24, table: 0.24 },
     hMult: 0.95, gapMin: 190, gapMax: 430,
     theme: {
@@ -42,7 +42,7 @@ const LEVELS = [
   },
   {
     name: 'DUNE GAUNTLET', quote: 'Pure precision.',
-    hazardRate: 0.18, hazards: ['mud', 'oil', 'spike'], rivalRate: 0.14, boostRate: 0.10,
+    hazardRate: 0.18, hazards: ['mud', 'oil', 'spike'], boostRate: 0.10,
     terrain: { kicker: 0.34, hill: 0.26, whoops: 0.16, table: 0.24 },
     hMult: 1.08, gapMin: 180, gapMax: 410,
     theme: {
@@ -58,7 +58,7 @@ const LEVELS = [
   },
   {
     name: 'ROCKSLIDE RIDGE', quote: "You're unstoppable!",
-    hazardRate: 0.20, hazards: ['oil', 'spike', 'boulder'], rivalRate: 0.16, boostRate: 0.10,
+    hazardRate: 0.20, hazards: ['oil', 'spike', 'boulder'], boostRate: 0.10,
     terrain: { kicker: 0.28, hill: 0.24, whoops: 0.24, table: 0.24 },
     hMult: 1.16, gapMin: 170, gapMax: 390,
     theme: {
@@ -74,7 +74,7 @@ const LEVELS = [
   },
   {
     name: 'STORM RIDER', quote: 'A legend is born.',
-    hazardRate: 0.22, hazards: ['oil', 'spike', 'boulder', 'bolt'], rivalRate: 0.18, boostRate: 0.10,
+    hazardRate: 0.22, hazards: ['oil', 'spike', 'boulder', 'bolt'], boostRate: 0.10,
     terrain: { kicker: 0.32, hill: 0.22, whoops: 0.22, table: 0.24 },
     hMult: 1.25, gapMin: 160, gapMax: 370,
     theme: {
@@ -190,7 +190,8 @@ function slopeAngleAt(x, lanePos) {
 
 function genTerrainAhead() {
   const cfg = cfgOf();
-  const ahead = world.cameraX + W + 1500;
+  let ahead = world.cameraX + W + 1500;
+  for (const bike of world.grid) ahead = Math.max(ahead, bike.worldX + 800);
   let safety = 60;
   while (lastFeatureX < ahead && safety-- > 0) {
     const gap = cfg.gapMin + Math.random() * (cfg.gapMax - cfg.gapMin);
@@ -233,7 +234,7 @@ function genTerrainAhead() {
   }
 }
 
-// Hazards / boosts / rivals / coin rows on the flat gaps between features
+// Hazards / boosts / coin rows on the flat gaps between features
 function sprinkleObjects(xa, xb, cfg) {
   if (xb - xa < 90) return;
   const slots = 1 + (Math.random() < 0.4 ? 1 : 0);
@@ -243,8 +244,7 @@ function sprinkleObjects(xa, xb, cfg) {
     let type = null;
     if (r < cfg.hazardRate) type = pick(cfg.hazards);
     else if (r < cfg.hazardRate + cfg.boostRate) type = 'boost';
-    else if (r < cfg.hazardRate + cfg.boostRate + cfg.rivalRate) type = 'rival';
-    else if (r < cfg.hazardRate + cfg.boostRate + cfg.rivalRate + 0.022) type = 'shield';
+    else if (r < cfg.hazardRate + cfg.boostRate + 0.022) type = 'shield';
     if (!type) continue;
     const x = xa + Math.random() * (xb - xa);
     const lane = Math.floor(Math.random() * NUM_LANES);
@@ -254,15 +254,7 @@ function sprinkleObjects(xa, xb, cfg) {
     }
     if (blocked) continue;
     usedLanes.push(lane);
-    if (type === 'rival') {
-      obstacles.push({
-        type, worldX: x, lane, passed: false, y: 0, vy: 0, lastVy: 0, airborne: false, tilt: 0, fallen: false,
-        spd: 60 + Math.random() * 40, homeCooldown: 0.5 + Math.random(), wheel: Math.random() * 100,
-        pal: Math.floor(Math.random() * 5), seed: Math.floor(Math.random() * 1e6),
-      });
-    } else {
-      obstacles.push({ type, worldX: x, lane, passed: false, seed: Math.floor(Math.random() * 1e6) });
-    }
+    obstacles.push({ type, worldX: x, lane, passed: false, seed: Math.floor(Math.random() * 1e6) });
   }
   if (xb - xa > 170 && Math.random() < 0.45) {
     let lane = Math.floor(Math.random() * NUM_LANES);
@@ -303,9 +295,18 @@ const POSES = {
 
 function resetWorld(endless) {
   player = makePlayer();
-  world = { cameraX: 0, dustTimer: 0, endless: !!endless };
+  world = { cameraX: 0, dustTimer: 0, endless: !!endless, grid: [], raceTime: 0 };
   rag = null;
   obstacles = []; pickups = []; particles = []; popups = []; floaters = []; features = [];
+  if (!endless) {
+    world.grid = [0,1,3].map((lane,i) => ({
+      type:'rival', lane, target:lane, pal:i, seed:i*37+level,
+      worldX:player.x, y:laneY(lane), vy:0, lastVy:0, tilt:0, wheel:0,
+      spd:0, pace:[352,393,375][i]+(level-1)*7, think:0, boost:0, delay:[.18,.04,.11][i],
+      airborne:false, fallen:false, passed:false, finish:null
+    }));
+    obstacles.push(...world.grid);
+  }
   lastFeatureX = endless ? 300 : 950;
   gameTime = 0; timeScale = 1; slowT = 0;
   cam.y = 0; cam.zoom = 1; cam.kick = 0; cam.trauma = 0;
@@ -481,7 +482,6 @@ function updateAttract(dt) {
   menuT += dt;
   world.cameraX += 150 * dt;
   genTerrainAhead(); cull();
-  updateRivals(dt);
   if (menuT > 15 && fade.dir === 0) {
     startFade(() => { if (gameState !== 'menu') return; level = level % TOTAL_LEVELS + 1; resetWorld(true); buildTheme(level); menuT = 0; });
   }
@@ -747,7 +747,10 @@ function updatePlay(dt, control) {
   blendPose(dt);
 
   // === Finish ===
-  if (control && wx >= FINISH_X) { finishLevel(); return; }
+  if (control && wx >= FINISH_X) {
+    updateRivals(p.speed ? dt - (wx-FINISH_X)/p.speed : 0);
+    finishLevel(); return;
+  }
 
   // === Trail FX ===
   const sf = p.speed / p.turboSpeed, s = laneScale(p.lanePos);
@@ -802,8 +805,11 @@ function endTrick() {
 
 function cull() {
   const cx = world.cameraX;
-  while (features.length && features[0].x1 < cx - 600) features.shift();
-  if (obstacles.length && obstacles[0].worldX < cx - 500) obstacles = obstacles.filter(o => o.worldX > cx - 400);
+  let rear = cx;
+  for (const bike of world.grid) rear = Math.min(rear, bike.worldX);
+  while (features.length && features[0].x1 < rear - 600) features.shift();
+  if (obstacles[world.grid.length]?.worldX < rear - 500)
+    obstacles = obstacles.filter(o => o.type === 'rival' || o.worldX > rear - 400);
   if (pickups.length && pickups[0].x < cx - 300) pickups = pickups.filter(c => c.x > cx - 200 && !c.got);
 }
 
@@ -828,8 +834,12 @@ function collide(wx) {
   }
   // surface objects
   for (const ob of obstacles) {
-    if (ob.passed) continue;
     const dx = ob.worldX - wx;
+    if (ob.type === 'rival') {
+      if (ob.fallen || ob.finish !== null) continue;
+      if (dx > 34) ob.passed = false;
+    }
+    if (ob.passed && (ob.type !== 'rival' || dx < -30)) continue;
     if (dx > 80) continue;
     const dl = Math.abs(ob.lane - p.lanePos);
     if (dl < 0.35 && Math.abs(dx) < 30) { handleHit(ob, wx); if (gameState !== 'play') return; }
@@ -1033,7 +1043,7 @@ function respawn() {
   player.y = groundYAt(wx, player.lanePos);
   player.invuln = 2.6; player.startWindow = 0;
   rag = null;
-  obstacles = obstacles.filter(o => o.type === 'boost' || o.type === 'shield' || o.worldX < wx - 60 || o.worldX > wx + 560);
+  obstacles = obstacles.filter(o => o.type === 'rival' || o.type === 'boost' || o.type === 'shield' || o.worldX < wx - 60 || o.worldX > wx + 560);
   gameState = 'play'; stateT = 0;
   emitRing(wx, player.y - 20, '255,255,255', 12);
   SFX.ui();
@@ -1057,8 +1067,9 @@ function finishLevel() {
             + (stats.crashes === 0 ? 2 : stats.crashes === 1 ? 1 : 0) + (stats.bestCombo >= 5 ? 1 : 0);
   const grade = pts >= 5 ? 'S' : pts === 4 ? 'A' : pts === 3 ? 'B' : pts === 2 ? 'C' : 'D';
   const before = score;
-  score += timeBonus + coinBonus + cleanBonus;
-  results = { time: t, timeBonus, coinBonus, cleanBonus, coins: stats.coins, bestCombo: stats.bestCombo, tricks: stats.tricks + stats.flips, grade, before, total: score, last };
+  const place = racePlace(), raceBonus = [0,1500,750,300,0][place];
+  score += timeBonus + coinBonus + cleanBonus + raceBonus;
+  results = { place, raceBonus, time: t, timeBonus, coinBonus, cleanBonus, coins: stats.coins, bestCombo: stats.bestCombo, tricks: stats.tricks + stats.flips, grade, before, total: score, last };
   hudFx.shownScore = score;
   if (score > best) { best = score; try { localStorage.setItem('tt_best', String(best)); } catch (e) {} results.newBest = true; }
   gameState = last ? 'win' : 'levelEnd'; stateT = 0;
@@ -1082,13 +1093,85 @@ function advance() {
   else if (gameState === 'win' && stateT > 3.5) startFade(() => { enterMenu(); showMenu(); });
 }
 
-// Rival bikes ride the terrain too
+function racePlace() {
+  const x = world.cameraX + player.x;
+  let place = 1;
+  for (const b of world.grid) if (b.finish !== null || b.worldX > x) place++;
+  return place;
+}
+
+// Compare adjacent lines at riding speed. Reserve a lane during a pass so
+// riders don't both dive into the same gap.
+function chooseLine(b, wx) {
+  let best = Infinity;
+  const current = Math.round(b.lane);
+  for (let lane = Math.max(0,current-1); lane <= Math.min(NUM_LANES-1,current+1); lane++) {
+    let cost = Math.abs(lane-b.lane)*.65;
+    if (Math.abs(player.lanePos-lane)<.7 && wx-b.worldX > -85 && wx-b.worldX < 195) cost += 5;
+    for (const o of obstacles) {
+      const d = o.worldX-b.worldX;
+      if (o === b || d < -80 || d > 320) continue;
+      if (o.type === 'rival') {
+        if (d < 175 && (Math.abs(o.lane-lane)<.7 || o.target===lane)) cost += 5;
+      } else if (o.lane===lane && d>0 && o.type!=='shield') {
+        cost += o.type==='boost' ? -1.4 : 3;
+      }
+    }
+    cost += heightAt(b.worldX+145,lane)*.014;
+    if (cost < best) { best = cost; b.target = lane; }
+  }
+}
+
 function updateRivals(dt) {
-  const p = player;
-  for (const ob of obstacles) {
-    if (ob.type !== 'rival' || ob.fallen) continue;
+  if (dt <= 0 || world.endless) return;
+  world.raceTime += dt;
+  const wx = world.cameraX + player.x;
+  for (const ob of world.grid) {
+    if (ob.finish !== null) {
+      ob.spd = Math.max(0,ob.spd-110*dt);
+      ob.worldX += ob.spd*dt;
+      ob.wheel += ob.spd*dt/11.5;
+      continue;
+    }
+    if (ob.fallen) {
+      ob.spd = 0;
+      ob.recover = (ob.recover ?? 1.5)-dt;
+      if (ob.recover > 0) continue;
+      ob.fallen = false; ob.recover = null; ob.think = 0;
+    }
+    if (world.raceTime < ob.delay) continue;
     const oldLane = ob.lane;
+    ob.think -= dt;
+    ob.boost = Math.max(0,ob.boost-dt);
+    if (!ob.airborne) {
+      if (ob.think <= 0) {
+        chooseLine(ob,wx);
+        ob.think = .26 + ob.pal*.035;
+      }
+      const step = dt*(1.8+level*.09);
+      ob.lane += clamp(ob.target-ob.lane,-step,step);
+      ob.y += laneY(ob.lane)-laneY(oldLane);
+      let target = ob.pace + 17*Math.sin(world.raceTime*1.34 + ob.seed);
+      if (ob.boost > 0) target += 105;
+      // Match traffic until there's room to pass.
+      function follow(x,lane,speed) {
+        const gap = x-ob.worldX;
+        if (gap>0 && gap<115 && Math.abs(lane-ob.lane)<.57)
+          target = Math.min(target,Math.max(0,speed+(gap-65)*3));
+      }
+      follow(wx,player.lanePos,player.speed);
+      for (const other of world.grid) if (other!==ob) follow(other.worldX,other.lane,other.spd);
+      const slope = slopeAngleAt(ob.worldX,ob.lane);
+      ob.spd = Math.max(0,ob.spd + dt*(clamp((target-ob.spd)*2.4,-630,490)+260*Math.sin(slope)));
+    } else ob.spd *= Math.exp(-.025*dt);
+    const prev = ob.worldX;
     ob.worldX += ob.spd * dt; ob.wheel += ob.spd * dt / 11.5;
+    if (ob.worldX >= FINISH_X) ob.finish = world.raceTime-(ob.worldX-FINISH_X)/ob.spd;
+    if (!ob.airborne) for (const o of obstacles) {
+      if (o.type==='rival' || o.worldX<=prev || o.worldX>ob.worldX || Math.abs(o.lane-ob.lane)>.44) continue;
+      if (o.type==='boost') ob.boost = 1.25;
+      else if (o.type!=='shield') ob.spd *= o.type==='mud' || o.type==='oil' ? .65 : .32;
+    }
     const g = groundYAt(ob.worldX, ob.lane);
     if (ob.y === 0) ob.y = g;
     if (ob.airborne) {
@@ -1098,11 +1181,6 @@ function updateRivals(dt) {
       const surfVy = (g - ob.y) / dt;
       if (surfVy > ob.lastVy + GRAV * dt + 36 && surfVy > 40 && ob.spd > 40) { ob.airborne = true; ob.vy = clamp(ob.lastVy, -800, 200); ob.tilt = -0.3; }
       else { ob.y = g; ob.lastVy = surfVy; ob.tilt += (slopeAngleAt(ob.worldX, ob.lane) - ob.tilt) * Math.min(1, dt * 12); }
-      ob.homeCooldown = Math.max(0, ob.homeCooldown - dt);
-      if (level >= 2 && ob.homeCooldown <= 0 && gameState === 'play') {
-        const dlane = p.lanePos - ob.lane;
-        if (Math.abs(dlane) > 0.04) ob.lane = clamp(ob.lane + Math.sign(dlane) * Math.min(Math.abs(dlane), (level - 1) * 0.22 * dt), 0, NUM_LANES - 1);
-      }
     }
     const lateral = (ob.lane-oldLane)/dt;
     ob.turn = damp(ob.turn || 0,lateral,8,dt);
